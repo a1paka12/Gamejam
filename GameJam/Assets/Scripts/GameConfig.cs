@@ -21,4 +21,7 @@ public static class GameConfig
 
     // 기계 점수에서 일관성이 차지하는 비율.
     public const float ConsistencyWeight = 0.25f;
+
+    // 속답 구간에서 진술 하나에 주는 시간(초). 넘기면 무응답.
+    public const float RapidSecondsPerItem = 4f;
 }

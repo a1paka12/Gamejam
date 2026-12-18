@@ -91,6 +91,83 @@ public static class Scorer
         finish(result);
     }
 
+    // ---------------- 속답 구간 (LLM 없이 코드로 채점) ----------------
+
+    // picks[i]: 1 = 예, 0 = 아니오, -1 = 무응답. times[i]: 진술이 뜬 뒤 고르기까지 걸린 초.
+    // 일관성 = 일관되게 답한 쌍의 비율 70% + 응답 시간이 고른 정도 30%. 무응답이 낀 쌍은 비일관.
+    public static ScoreResult ScoreRapid(Question q, int[] picks, float[] times)
+    {
+        var items = q != null && q.RapidItems != null ? q.RapidItems : Array.Empty<RapidItem>();
+        int n = items.Length;
+        if (picks == null || picks.Length < n || times == null || times.Length < n)
+            return EmptyResult("속답 기록이 불완전합니다. 다음 절차로 넘어갑니다.", false);
+
+        // 쌍 묶기
+        var pairs = new Dictionary<int, List<int>>();
+        for (int i = 0; i < n; i++)
+        {
+            if (items[i] == null) continue;
+            if (!pairs.TryGetValue(items[i].Pair, out var l)) pairs[items[i].Pair] = l = new List<int>();
+            l.Add(i);
+        }
+
+        int pairTotal = 0, pairOk = 0;
+        foreach (var kv in pairs)
+        {
+            var idx = kv.Value;
+            if (idx.Count < 2) continue;
+            pairTotal++;
+            bool ok = true;
+            bool first = false;
+            for (int k = 0; k < idx.Count; k++)
+            {
+                int p = picks[idx[k]];
+                if (p != 0 && p != 1) { ok = false; break; }
+                bool norm = (p == 1) ^ items[idx[k]].Reversed; // 뒤집힌 진술은 답을 뒤집어 본다
+                if (k == 0) first = norm;
+                else if (norm != first) { ok = false; break; }
+            }
+            if (ok) pairOk++;
+        }
+        float pairRatio = pairTotal > 0 ? (float)pairOk / pairTotal : 0f;
+
+        // 응답한 항목의 시간이 얼마나 고른가: 1 - (표준편차 / 평균)
+        int answered = 0, missed = 0;
+        float sum = 0f;
+        for (int i = 0; i < n; i++)
+        {
+            if (picks[i] == 0 || picks[i] == 1) { answered++; sum += Mathf.Max(0f, times[i]); }
+            else missed++;
+        }
+        float evenness = 0f;
+        if (answered >= 2)
+        {
+            float mean = sum / answered;
+            float sq = 0f;
+            for (int i = 0; i < n; i++)
+            {
+                if (picks[i] != 0 && picks[i] != 1) continue;
+                float d = Mathf.Max(0f, times[i]) - mean;
+                sq += d * d;
+            }
+            float std = Mathf.Sqrt(sq / answered);
+            evenness = mean > 0.0001f ? Mathf.Clamp01(1f - std / mean) : 0f;
+        }
+
+        float score = Mathf.Round(Mathf.Clamp(pairRatio * 70f + evenness * 30f, 0f, 100f));
+
+        string comment;
+        if (score >= 85f) comment = "응답 간격이 일정하고 앞뒤가 맞습니다.";
+        else if (score >= 60f) comment = "대체로 일정합니다. 몇 군데 흔들렸습니다.";
+        else if (score >= 35f) comment = "앞의 대답과 뒤의 대답이 맞지 않습니다.";
+        else comment = "대답이 흩어져 있습니다. 망설임도 기록했습니다.";
+        if (missed > 0) comment += " 무응답 " + missed + "건.";
+
+        var r = EmptyResult(comment, false);
+        r.Consistency = score;
+        return r;
+    }
+
     // ---------------- 프롬프트 ----------------
 
     private static void BuildPrompt(Question q, string choice, string answer, string previousAnswer, out string system, out string user)

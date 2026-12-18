@@ -7,7 +7,7 @@ using UnityEngine.InputSystem.UI;
 using UnityEngine.UI;
 
 // 게임 흐름 전체와 화면을 코드로 만든다. 씬에는 아무것도 붙이지 않아도 재생하면 뜬다.
-// 타이틀 → 문항 여섯 개 → 판정 → (클리어면) 마지막 선택 → 엔딩 → 다시 하기
+// 타이틀 → 문항들 → 판정 → (클리어면) 마지막 선택 → 엔딩 → 다시 하기
 public class GameFlow : MonoBehaviour
 {
     // ---------- 색 ----------
@@ -30,7 +30,7 @@ public class GameFlow : MonoBehaviour
         "그 애가 사라진 지 석 달이 지났다. 마지막으로 들은 소식은, 그 애가 '그 안'에 있다는 것뿐이었다.\n" +
         "그 안에는 기계만 들어갈 수 있다. 나는 기계를 싫어한다.\n" +
         "그래도 오늘은 기계인 척 심사를 받기로 했다.";
-    const string IntroHint = "여섯 문항에 답하십시오. 대답이 고를수록 기계로 판정됩니다.";
+    const string IntroHint = "심사관의 질문에 답하십시오. 대답이 고를수록 기계로 판정됩니다.";
 
     const string ClearVerdict = "인간 실격 — 통과";
     const string ClearVerdictSub = "입국을 허가합니다.";
@@ -69,8 +69,16 @@ public class GameFlow : MonoBehaviour
     List<Question> questions;
     readonly List<ScoreResult> results = new List<ScoreResult>();
     string[] answers;
+    float[] responseTimes; // 대사가 다 찍힌 뒤 답을 확정하기까지 걸린 초. 재지 않은 문항은 NaN
     Texture2D inkblot;
     int finalPick; // 0 = 기계로 남는다, 1 = 인간으로 돌아간다
+
+    // 한글 IME 조합 중인 글자. 시간 초과로 입력을 잠글 때 잃지 않으려고 따로 들고 있는다.
+    UnityEngine.InputSystem.Keyboard imeKeyboard;
+    string imeComposition = "";
+
+    const string NoResponseChoice = "응답 없음";
+    const string TimeoutComment = "응답 시간 초과로 기록합니다.";
 
     // ---------- 시작 ----------
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
@@ -95,7 +103,38 @@ public class GameFlow : MonoBehaviour
 
     void OnDestroy()
     {
+        UnhookIme();
         if (inkblot != null) Destroy(inkblot);
+    }
+
+    void HookIme()
+    {
+        var kb = UnityEngine.InputSystem.Keyboard.current;
+        if (kb == imeKeyboard) return;
+        UnhookIme();
+        imeKeyboard = kb;
+        if (kb != null) kb.onIMECompositionChange += OnImeComposition;
+    }
+
+    void UnhookIme()
+    {
+        if (imeKeyboard != null) imeKeyboard.onIMECompositionChange -= OnImeComposition;
+        imeKeyboard = null;
+        imeComposition = "";
+    }
+
+    void OnImeComposition(UnityEngine.InputSystem.LowLevel.IMECompositionString s)
+    {
+        imeComposition = s.ToString() ?? "";
+    }
+
+    // 입력칸에 확정된 글 + 아직 조합 중인 글자.
+    string CaptureInput(InputField f)
+    {
+        if (f == null) return "";
+        string s = f.text ?? "";
+        if (f.isFocused && !string.IsNullOrEmpty(imeComposition)) s += imeComposition;
+        return s;
     }
 
     void EnsureEventSystem()
@@ -146,7 +185,10 @@ public class GameFlow : MonoBehaviour
 
             BuildSidePanel();
             for (int i = 0; i < questions.Count; i++)
-                yield return QuestionScreen(i);
+            {
+                if (questions[i].Kind == QuestionKind.Rapid) yield return RapidScreen(i);
+                else yield return QuestionScreen(i);
+            }
             DestroySidePanel();
 
             Verdict verdict = null;
@@ -175,6 +217,8 @@ public class GameFlow : MonoBehaviour
         questions = Questions.Build();
         results.Clear();
         answers = new string[questions.Count];
+        responseTimes = new float[questions.Count];
+        for (int i = 0; i < responseTimes.Length; i++) responseTimes[i] = float.NaN;
         if (inkblot != null) Destroy(inkblot);
         int seed = Environment.TickCount ^ Guid.NewGuid().GetHashCode();
         inkblot = InkblotGenerator.Generate(seed, 256);
@@ -239,9 +283,22 @@ public class GameFlow : MonoBehaviour
         var choiceButtons = new List<Button>();
         InputField input;
 
+        bool timed = q.Kind == QuestionKind.Choice && q.Choices != null && q.Choices.Length > 0 && q.TimeLimitSec > 0f;
+        Image timerFill = null;
+        Text timerText = null;
+
         if (q.Kind == QuestionKind.Choice && q.Choices != null && q.Choices.Length > 0)
         {
             float bw = 400f, gap = 24f;
+            if (timed)
+            {
+                // 선택 버튼 위에 가로로 줄어드는 막대와 남은 초
+                float rowW = q.Choices.Length * bw + (q.Choices.Length - 1) * gap;
+                timerFill = MakeTimerBar(screen, left, top + 14f, rowW - 110f, 8f);
+                timerText = MakeText(screen, Mathf.CeilToInt(q.TimeLimitSec) + "초", 24, DimColor, TextAnchor.UpperRight);
+                Place(timerText.rectTransform, left + rowW - 90f, top, 90f, 36f);
+                top += 48f;
+            }
             for (int c = 0; c < q.Choices.Length; c++)
             {
                 string label = q.Choices[c];
@@ -261,6 +318,7 @@ public class GameFlow : MonoBehaviour
         Place(status.rectTransform, left, bottom, width - 280f, 150f);
 
         bool submitted = false;
+        float submitTime = -1f;
         var submit = MakeButton(screen, "제출", 32, null);
         Place((RectTransform)submit.transform, left + width - 240f, bottom, 240f, 76f);
 
@@ -273,6 +331,7 @@ public class GameFlow : MonoBehaviour
                 int ci = c;
                 choiceButtons[c].onClick.AddListener(() =>
                 {
+                    if (submitted) return;
                     choice = q.Choices[ci];
                     for (int k = 0; k < choiceButtons.Count; k++)
                     {
@@ -303,13 +362,58 @@ public class GameFlow : MonoBehaviour
                 return;
             }
             submitted = true;
+            submitTime = Time.unscaledTime;
         });
 
+        HookIme();
         StopTyping();
         typing = StartCoroutine(TypeText(prompt, q.Prompt));
         if (q.Kind != QuestionKind.Choice) input.ActivateInputField();
 
-        yield return new WaitUntil(() => submitted);
+        // 대사가 다 찍힌 시점부터 시간을 잰다. 제한 시간도 그때부터 흐른다.
+        float promptDone = -1f;
+        bool timedOut = false;
+        bool timerStopped = false;
+        string timeoutText = null;
+        while (!submitted)
+        {
+            float now = Time.unscaledTime;
+            if (promptDone < 0f && prompt.text.Length >= (q.Prompt ?? "").Length) promptDone = now;
+
+            if (timed && !timerStopped)
+            {
+                if (choice != null)
+                {
+                    // 고르면 멈춘다. 이유 입력은 제한 없이 받는다.
+                    timerStopped = true;
+                    timerFill.color = DimColor;
+                }
+                else if (promptDone >= 0f)
+                {
+                    float remain = q.TimeLimitSec - (now - promptDone);
+                    if (remain <= 0f)
+                    {
+                        // 시간 초과: 선택지 잠그고 "응답 없음"으로 확정, 이유 입력 없이 채점으로.
+                        foreach (var b in choiceButtons) b.interactable = false;
+                        timeoutText = CaptureInput(input);
+                        choice = NoResponseChoice;
+                        timedOut = true;
+                        SetBar(timerFill, 0f);
+                        timerText.text = "0초";
+                        submitted = true;
+                        submitTime = promptDone + q.TimeLimitSec;
+                        break;
+                    }
+                    SetBar(timerFill, remain / q.TimeLimitSec);
+                    timerText.text = Mathf.CeilToInt(remain) + "초";
+                    timerFill.color = remain <= q.TimeLimitSec * 0.3f ? HumanColor : AccentColor;
+                }
+            }
+            yield return null;
+        }
+
+        if (submitTime < 0f) submitTime = Time.unscaledTime;
+        responseTimes[index] = Mathf.Max(0f, submitTime - (promptDone >= 0f ? promptDone : submitTime));
 
         // 입력 잠그기
         StopTyping();
@@ -318,9 +422,10 @@ public class GameFlow : MonoBehaviour
         submit.interactable = false;
         foreach (var b in choiceButtons) b.interactable = false;
 
-        string answer = input.text.Trim();
+        string answer = (timedOut ? timeoutText ?? "" : input.text).Trim();
         // 재확인 문항이 비교할 수 있게 고른 선택지도 같이 남긴다.
-        answers[index] = string.IsNullOrEmpty(choice) ? answer : choice + ". " + answer;
+        answers[index] = string.IsNullOrEmpty(choice) ? answer
+            : string.IsNullOrEmpty(answer) ? choice : choice + ". " + answer;
 
         string previous = null;
         if (q.Kind == QuestionKind.Consistency && q.CompareWith >= 0 && q.CompareWith < answers.Length)
@@ -350,13 +455,154 @@ public class GameFlow : MonoBehaviour
         }
 
         if (res == null) res = FallbackResult();
+        // 답이 비면 Scorer는 "너무 짧다"고 말한다. 시간 초과일 때는 그 말이 어색해서 덮어쓴다.
+        if (timedOut && answer.Length < 5) res.Comment = TimeoutComment;
         results.Add(res);
         UpdateMiniHex();
 
-        string comment = string.IsNullOrWhiteSpace(res.Comment) ? "기록되었습니다." : res.Comment.Trim();
+        yield return ShowComment(status, res);
+    }
+
+    IEnumerator ShowComment(Text status, ScoreResult res)
+    {
+        string comment = res == null || string.IsNullOrWhiteSpace(res.Comment) ? "기록되었습니다." : res.Comment.Trim();
         status.color = TextColor;
         status.text = "심사관: " + comment;
         yield return new WaitForSeconds(Mathf.Clamp(1.5f + comment.Length * 0.06f, 2.5f, 5f));
+    }
+
+    // ---------- 속답 구간 ----------
+    // 짧은 진술이 하나씩 뜨고 예/아니오. 항목마다 제한 시간, 넘기면 무응답. LLM은 부르지 않는다.
+    IEnumerator RapidScreen(int index)
+    {
+        Question q = questions[index];
+        NewScreen();
+
+        const float left = 120f;
+        const float width = 1100f;
+
+        var title = MakeText(screen, q.Title, 30, AccentColor, TextAnchor.UpperLeft);
+        Place(title.rectTransform, left, 70f, width - 200f, 44f);
+
+        var progress = MakeText(screen, $"{index + 1} / {questions.Count}", 26, DimColor, TextAnchor.UpperRight);
+        Place(progress.rectTransform, left + width - 200f, 72f, 200f, 40f);
+
+        var prompt = MakeText(screen, "", 36, TextColor, TextAnchor.UpperLeft);
+        Place(prompt.rectTransform, left, 140f, width, 190f);
+
+        RapidItem[] items = q.RapidItems ?? Array.Empty<RapidItem>();
+        float per = Mathf.Max(0.5f, GameConfig.RapidSecondsPerItem);
+
+        // 안내 한 화면
+        var intro = NewRect("RapidIntro", screen);
+        Stretch(intro);
+        var rule = MakeText(intro,
+            $"진술 {items.Length}개가 하나씩 나옵니다. 각각 {per:0}초 안에 예 또는 아니오를 고르십시오.\n시간이 지나면 무응답으로 기록됩니다.",
+            26, DimColor, TextAnchor.UpperLeft);
+        Place(rule.rectTransform, left, 350f, width, 90f);
+
+        bool go = false;
+        var startBtn = MakeButton(intro, "시작", 32, () => go = true);
+        Place((RectTransform)startBtn.transform, left, 470f, 240f, 76f);
+
+        StopTyping();
+        typing = StartCoroutine(TypeText(prompt, q.Prompt));
+        yield return new WaitUntil(() => go);
+        StopTyping();
+        prompt.text = q.Prompt;
+        Destroy(intro.gameObject);
+
+        // 진술 화면
+        var area = NewRect("Rapid", screen);
+        Stretch(area);
+
+        var counter = MakeText(area, "", 24, DimColor, TextAnchor.UpperLeft);
+        Place(counter.rectTransform, left, 340f, 300f, 36f);
+
+        var statement = MakeText(area, "", 44, TextColor, TextAnchor.UpperLeft);
+        Place(statement.rectTransform, left, 390f, width, 120f);
+
+        const float bw = 400f, gap = 24f;
+        const float rowW = bw * 2f + gap;
+        var fill = MakeTimerBar(area, left, 544f, rowW - 110f, 8f);
+        var secs = MakeText(area, "", 24, DimColor, TextAnchor.UpperRight);
+        Place(secs.rectTransform, left + rowW - 90f, 530f, 90f, 36f);
+
+        int pick = -1;
+        var yes = MakeButton(area, "예", 32, () => { if (pick < 0) pick = 1; });
+        Place((RectTransform)yes.transform, left, 578f, bw, 80f);
+        var no = MakeButton(area, "아니오", 32, () => { if (pick < 0) pick = 0; });
+        Place((RectTransform)no.transform, left + bw + gap, 578f, bw, 80f);
+
+        var status = MakeText(screen, "", 28, DimColor, TextAnchor.UpperLeft);
+        Place(status.rectTransform, left, 700f, width - 280f, 150f);
+
+        var picks = new int[items.Length];
+        var times = new float[items.Length];
+        for (int i = 0; i < items.Length; i++)
+        {
+            pick = -1;
+            counter.text = $"{i + 1} / {items.Length}";
+            statement.text = items[i] != null ? items[i].Text : "";
+            SetButtonColors(yes, ButtonColor, ButtonHover);
+            SetButtonColors(no, ButtonColor, ButtonHover);
+            yes.interactable = no.interactable = true;
+            fill.color = AccentColor;
+            SetBar(fill, 1f);
+            secs.text = Mathf.CeilToInt(per) + "초";
+
+            float t0 = Time.unscaledTime;
+            while (pick < 0)
+            {
+                float remain = per - (Time.unscaledTime - t0);
+                if (remain <= 0f) break;
+                SetBar(fill, remain / per);
+                secs.text = Mathf.CeilToInt(remain) + "초";
+                if (remain <= per * 0.3f) fill.color = HumanColor;
+                yield return null;
+            }
+
+            float took = Time.unscaledTime - t0;
+            yes.interactable = no.interactable = false;
+            picks[i] = pick;
+            times[i] = pick >= 0 ? Mathf.Min(took, per) : per;
+            if (pick >= 0)
+            {
+                SetButtonColors(pick == 1 ? yes : no, ChoiceSelected, ChoiceSelectedHover);
+            }
+            else
+            {
+                SetBar(fill, 0f);
+                secs.text = "무응답";
+            }
+            yield return new WaitForSeconds(0.35f);
+        }
+
+        area.gameObject.SetActive(false);
+
+        // 이 구간은 응답 시간 편차 계산에서 뺀다(진술당 몇 초짜리라 다른 문항과 단위가 다르다).
+        responseTimes[index] = float.NaN;
+        answers[index] = RapidSummary(items, picks);
+
+        ScoreResult res = null;
+        try { res = Scorer.ScoreRapid(q, picks, times); }
+        catch (Exception e) { Debug.LogException(e); }
+        if (res == null) res = FallbackResult();
+        results.Add(res);
+        UpdateMiniHex();
+
+        yield return ShowComment(status, res);
+    }
+
+    static string RapidSummary(RapidItem[] items, int[] picks)
+    {
+        var parts = new List<string>();
+        for (int i = 0; i < items.Length && i < picks.Length; i++)
+        {
+            string a = picks[i] == 1 ? "예" : picks[i] == 0 ? "아니오" : NoResponseChoice;
+            parts.Add((items[i] != null ? items[i].Text : "") + " " + a);
+        }
+        return string.Join(" / ", parts);
     }
 
     // ---------- 오른쪽 작은 육각형 ----------
@@ -444,22 +690,32 @@ public class GameFlow : MonoBehaviour
         var sub = MakeText(screen, machine ? ClearVerdictSub : FailVerdictSub, 30, TextColor, TextAnchor.UpperLeft);
         Place(sub.rectTransform, 1060f, 320f, 800f, 50f);
 
-        string names = "축 편차 (표준편차)\n일관성\n기계 점수";
+        // 응답 시간 편차는 보여 주기만 한다. 기계 점수에는 들어가지 않는다.
+        bool hasTimes = ResponseTimeStats(out float timeCv, out int slowest, out float slowestSec);
+
+        string names = "축 편차 (표준편차)\n일관성\n기계 점수\n응답 시간 편차";
         string values =
             v.StdDev.ToString("0.0") + "\n" +
             (v.Consistency >= 0f ? v.Consistency.ToString("0") : "—") + "\n" +
-            v.MachineScore.ToString("0") + " / " + GameConfig.MachineThreshold.ToString("0");
+            v.MachineScore.ToString("0") + " / " + GameConfig.MachineThreshold.ToString("0") + "\n" +
+            (hasTimes ? timeCv.ToString("0") + "%" : "—");
         var nameText = MakeText(screen, names, 30, DimColor, TextAnchor.UpperLeft);
         nameText.lineSpacing = 1.5f;
-        Place(nameText.rectTransform, 1060f, 430f, 440f, 200f);
+        Place(nameText.rectTransform, 1060f, 420f, 440f, 210f);
         var valueText = MakeText(screen, values, 30, TextColor, TextAnchor.UpperRight);
         valueText.lineSpacing = 1.5f;
-        Place(valueText.rectTransform, 1500f, 430f, 220f, 200f);
+        Place(valueText.rectTransform, 1500f, 420f, 220f, 210f);
 
         var hint = MakeText(screen,
             "축이 고를수록, 같은 질문에 같은 답을 할수록 기계 점수가 오릅니다.",
             22, DimColor, TextAnchor.UpperLeft);
-        Place(hint.rectTransform, 1060f, 650f, 760f, 70f);
+        Place(hint.rectTransform, 1060f, 640f, 800f, 60f);
+
+        string timeNote = "응답 시간 편차는 문항마다 걸린 시간이 들쭉날쭉한 정도입니다. 낮을수록 기계에 가깝습니다. (판정에는 넣지 않음)";
+        if (hasTimes && slowest >= 0 && slowest < questions.Count)
+            timeNote += "\n가장 오래 걸린 문항: " + questions[slowest].Title + " (" + slowestSec.ToString("0") + "초)";
+        var timeText = MakeText(screen, timeNote, 22, DimColor, TextAnchor.UpperLeft);
+        Place(timeText.rectTransform, 1060f, 705f, 800f, 100f);
 
         if (offline)
         {
@@ -469,7 +725,7 @@ public class GameFlow : MonoBehaviour
 
         bool next = false;
         var btn = MakeButton(screen, "계속", 32, () => next = true);
-        Place((RectTransform)btn.transform, 1060f, 820f, 280f, 80f);
+        Place((RectTransform)btn.transform, 1060f, 840f, 280f, 80f);
 
         yield return new WaitUntil(() => next);
     }
@@ -516,6 +772,39 @@ public class GameFlow : MonoBehaviour
 
         yield return new WaitUntil(() => again);
         StopTyping();
+    }
+
+    // 문항별 응답 시간의 표준편차 / 평균(%)과 가장 오래 걸린 문항. 잰 문항이 둘 미만이면 false.
+    bool ResponseTimeStats(out float cvPercent, out int slowest, out float slowestSec)
+    {
+        cvPercent = 0f;
+        slowest = -1;
+        slowestSec = 0f;
+        if (responseTimes == null) return false;
+
+        int n = 0;
+        float sum = 0f;
+        for (int i = 0; i < responseTimes.Length; i++)
+        {
+            float t = responseTimes[i];
+            if (float.IsNaN(t) || t < 0f) continue;
+            n++;
+            sum += t;
+            if (slowest < 0 || t > slowestSec) { slowest = i; slowestSec = t; }
+        }
+        if (n < 2) return false;
+
+        float mean = sum / n;
+        float sq = 0f;
+        for (int i = 0; i < responseTimes.Length; i++)
+        {
+            float t = responseTimes[i];
+            if (float.IsNaN(t) || t < 0f) continue;
+            sq += (t - mean) * (t - mean);
+        }
+        float std = Mathf.Sqrt(sq / n);
+        cvPercent = mean > 0.0001f ? std / mean * 100f : 0f;
+        return true;
     }
 
     // ---------- 비상용 값 (계약 쪽이 실패했을 때만) ----------
@@ -640,6 +929,34 @@ public class GameFlow : MonoBehaviour
 
         if (onClick != null) b.onClick.AddListener(() => onClick());
         return b;
+    }
+
+    // 가로로 줄어드는 단순한 막대. 바탕 위에 채움을 깔고, 채움의 오른쪽 끝 앵커로 길이를 바꾼다.
+    Image MakeTimerBar(Transform parent, float x, float y, float w, float h)
+    {
+        var back = NewRect("TimerBar", parent);
+        var backImg = back.gameObject.AddComponent<Image>();
+        backImg.color = FieldColor;
+        backImg.raycastTarget = false;
+        Place(back, x, y, w, h);
+
+        var fillRt = NewRect("Fill", back);
+        Stretch(fillRt);
+        var fill = fillRt.gameObject.AddComponent<Image>();
+        fill.color = AccentColor;
+        fill.raycastTarget = false;
+        SetBar(fill, 1f);
+        return fill;
+    }
+
+    static void SetBar(Image fill, float ratio)
+    {
+        if (fill == null) return;
+        var rt = fill.rectTransform;
+        rt.anchorMin = Vector2.zero;
+        rt.anchorMax = new Vector2(Mathf.Clamp01(ratio), 1f);
+        rt.offsetMin = Vector2.zero;
+        rt.offsetMax = Vector2.zero;
     }
 
     static void SetButtonColors(Selectable s, Color normal, Color hover)
