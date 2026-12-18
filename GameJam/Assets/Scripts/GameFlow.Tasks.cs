@@ -21,14 +21,14 @@ public partial class GameFlow
         string prediction = GetTextPrediction(task) ?? "";
         log.Prediction = prediction;
 
-        var predLabel = MakeText(textArea, Script.PredictLabel.TrimEnd(), 26, DimColor, TextAnchor.UpperLeft);
-        Place(predLabel.rectTransform, Left, 190f, 100f, 36f);
+        var predLabel = MakeText(textArea, Script.PredictLabel.TrimEnd(), 28, DimColor, TextAnchor.UpperLeft);
+        Place(predLabel.rectTransform, Left, 188f, 110f, 38f);
         var mask = MakeBox(textArea, MaskColor);
-        Place(mask.rectTransform, Left + 96f, 195f, 520f, 26f);
-        var predText = MakeText(textArea, "", 26, TextColor, TextAnchor.UpperLeft);
-        Place(predText.rectTransform, Left, 190f, ContentWidth, 36f);
-        var recText = MakeText(textArea, "", 26, TextColor, TextAnchor.UpperLeft);
-        Place(recText.rectTransform, Left, 230f, ContentWidth, 36f);
+        Place(mask.rectTransform, Left + 102f, 194f, 520f, 28f);
+        var predText = MakeText(textArea, "", 28, TextColor, TextAnchor.UpperLeft);
+        Place(predText.rectTransform, Left, 188f, ContentWidth, 38f);
+        var recText = MakeText(textArea, "", 28, TextColor, TextAnchor.UpperLeft);
+        Place(recText.rectTransform, Left, 230f, ContentWidth, 38f);
 
         float y = 290f;
         if (screenLines != null)
@@ -179,10 +179,10 @@ public partial class GameFlow
         var nameField = MakeActionButton(screen, "", 1, "name", Left + 100f, 192f, 560f, 50f);
         SetButtonColors(nameField, FieldColor, ButtonHover);
 
-        var axes = MakeText(screen, Script.FormAxes, 24, TextColor, TextAnchor.UpperLeft);
-        Place(axes.rectTransform, Left, 270f, 1400f, 34f);
-        var criteria = MakeText(screen, Script.FormCriteria, 24, TextColor, TextAnchor.UpperLeft);
-        Place(criteria.rectTransform, Left, 306f, 1400f, 34f);
+        var axes = MakeText(screen, Script.FormAxes, 28, TextColor, TextAnchor.UpperLeft);
+        Place(axes.rectTransform, Left, 264f, 1400f, 38f);
+        var criteria = MakeText(screen, Script.FormCriteria, 28, TextColor, TextAnchor.UpperLeft);
+        Place(criteria.rectTransform, Left, 304f, 1400f, 38f);
 
         var signLabel = MakeText(screen, "서명", 26, DimColor, TextAnchor.UpperLeft);
         Place(signLabel.rectTransform, Left, 362f, 200f, 36f);
@@ -584,6 +584,8 @@ public partial class GameFlow
             stamp.text = "";
             SetButtonColors(yes, ButtonColor, ButtonHover);
             SetButtonColors(no, ButtonColor, ButtonHover);
+            SetBorder(yes, FlowTuning.ButtonBorder);
+            SetBorder(no, FlowTuning.ButtonBorder);
             yes.interactable = no.interactable = true;
             bar.color = AccentColor;
             SetBar(bar, 1f);
@@ -609,7 +611,12 @@ public partial class GameFlow
 
             yes.interactable = no.interactable = false;
             picks[i] = pick;
-            if (pick >= 0) SetButtonColors(pick == 1 ? yes : no, ChoiceSelected, ChoiceSelectedHover);
+            if (pick >= 0)
+            {
+                // 고른 쪽은 바탕(대비 1.7배 차이뿐)만으로는 약해서 테두리를 강조색으로 바꾼다.
+                SetButtonColors(pick == 1 ? yes : no, ChoiceSelected, ChoiceSelectedHover);
+                SetBorder(pick == 1 ? yes : no, FlowTuning.SelectedBorder);
+            }
             else
             {
                 SetBar(bar, 0f);
@@ -733,6 +740,8 @@ public partial class GameFlow
         ledger.ButtonFirstPressed = true;
         ledger.ButtonSecond = second;
 
+        // 어긋남(특이점 1건, 정정 반응): 제한 시간(ButtonWindowSec) 안에 두 번째로 누르지 않음, 또는 허용 폭 밖에서 누름.
+        // 손 움직임(hand)은 반응 줄만 바꾸고 어긋남으로 세지 않는다.
         bool followed = false;
         if (second < 0f)
         {
@@ -743,6 +752,7 @@ public partial class GameFlow
         }
         else
         {
+            // 허용 폭은 GameConfig.ButtonToleranceMin 이상 ~ ButtonToleranceMax 미만(예측 "4초에 다시 누릅니다").
             bool match = second >= GameConfig.ButtonToleranceMin && second < GameConfig.ButtonToleranceMax;
             string s = Sec1(second);
             followed = match;
@@ -983,7 +993,7 @@ public partial class GameFlow
             Place((RectTransform)del.transform, 790f, 0f, 180f, 64f);
             buttons.Add(del);
 
-            var line = MakeText(row, "", 24, DimColor, TextAnchor.UpperLeft);
+            var line = MakeText(row, "", 28, DimColor, TextAnchor.UpperLeft);
             Place(line.rectTransform, 12f, 74f, 1100f, 40f);
             firstLines[i] = line;
         }

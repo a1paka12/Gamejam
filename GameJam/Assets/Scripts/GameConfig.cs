@@ -57,8 +57,8 @@ public static class GameConfig
     public const float RapidSecondsPerItem = 3f;  // 9번 카드 하나
     public const float ButtonWindowSec = 10f;     // 11번 첫 누름 뒤
     public const float ButtonTargetSec = 4f;
-    public const float ButtonToleranceMin = 3.5f; // 맞음: 이상
-    public const float ButtonToleranceMax = 4.5f; // 맞음: 미만
+    public const float ButtonToleranceMin = 3.0f; // 맞음: 이상. 손이 조금 빠르거나 늦은 것은 어긋남으로 세지 않는다(12/19, 3.5에서 넓힘)
+    public const float ButtonToleranceMax = 5.0f; // 맞음: 미만(4.5에서 넓힘)
     public const float NarrationIdleSec = 10f;    // 4번 갈림길에서 멈춰 있으면 T04.R3 한 번
     public const float RecordCheckLimitSec = 20f; // 13번 기록 확인. 0이면 제한 없음
     public const float FileDeleteLimitSec = 60f;  // 14번 파일 삭제. 0이면 제한 없음(game-designer 몫, 임시)

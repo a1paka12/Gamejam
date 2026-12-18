@@ -171,7 +171,8 @@ public partial class GameFlow
             string[] item = LlmText.ParseSummary(reply, story);
             if (item != null)
             {
-                bool acceptFirst = RecordCheckSummaryA() != null; // 13번 기록 확인 항목(맞습니다·그대로 둡니다·응답 없음)
+                // 13번 기록 확인 항목(맞습니다·그대로 둡니다·응답 없음·고침)이 있으면 LLM 항목보다 앞에 둔다.
+                bool acceptFirst = RecordCheckSummaryItem() != null;
                 merged = LlmText.MergeSummary(item, FallbackSummaryItems(), acceptFirst);
             }
             else if (reply != null)

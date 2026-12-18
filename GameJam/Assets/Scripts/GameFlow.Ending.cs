@@ -77,10 +77,10 @@ public partial class GameFlow
         NewPlainScreen(true);
 
         MakeFormHeader(screen, Left, 50f);
-        var axes = MakeText(screen, Script.FormAxes, 22, TextColor, TextAnchor.UpperLeft);
-        Place(axes.rectTransform, Left, 190f, 1000f, 32f);
-        var criteria = MakeText(screen, Script.FormCriteria, 22, TextColor, TextAnchor.UpperLeft);
-        Place(criteria.rectTransform, Left, 224f, 1000f, 32f);
+        var axes = MakeText(screen, Script.FormAxes, 26, TextColor, TextAnchor.UpperLeft);
+        Place(axes.rectTransform, Left, 186f, 1040f, 34f);
+        var criteria = MakeText(screen, Script.FormCriteria, 26, TextColor, TextAnchor.UpperLeft);
+        Place(criteria.rectTransform, Left, 222f, 1040f, 34f);
 
         var signLabel = MakeText(screen, "서명", 24, DimColor, TextAnchor.UpperLeft);
         Place(signLabel.rectTransform, Left, 285f, 200f, 32f);
@@ -89,11 +89,11 @@ public partial class GameFlow
         VerdictSignatureSlot = sign.rectTransform;
         NotifyScreenReady(VerdictScreenId);
 
-        var anomalies = MakeText(screen, "특이점 " + ledger.Anomalies + "건", 24, TextColor, TextAnchor.UpperLeft);
-        Place(anomalies.rectTransform, Left, 545f, 400f, 36f);
+        var anomalies = MakeText(screen, "특이점 " + ledger.Anomalies + "건", FlowTuning.RecordCountFontSize, TextColor, TextAnchor.UpperLeft);
+        Place(anomalies.rectTransform, Left, 540f, 400f, 48f);
 
         // 육각형은 여기서 처음 보인다. 축 이름만, 수치는 쓰지 않는다.
-        var hex = MakeHex(screen, 1400f, 420f, 420f, 26);
+        var hex = MakeHex(screen, 1400f, 420f, 420f, 28);
         hex.SetValuesInstant(new float[AxisInfo.Count]);
         hex.SetValues(v.AxisAverages ?? new float[AxisInfo.Count]);
 
@@ -165,9 +165,9 @@ public partial class GameFlow
             if (list.Count < 3) list.Add(new[] { a, b });
         }
 
-        // 1. 13번 기록을 그대로 둔 판. 근거 문장만 갈래별로 FlowTuning 문구로 바꾼다(성향 문장은 그대로).
-        string recordCheck = RecordCheckSummaryA();
-        if (recordCheck != null) Add(recordCheck, Script.Sum_AcceptB);
+        // 1. 13번 기록 확인(받아들임·그대로 둠·응답 없음·고침). 늘 첫 항목.
+        var recordCheck = RecordCheckSummaryItem();
+        if (recordCheck != null) Add(recordCheck[0], recordCheck[1]);
 
         // 2. 지운 글(과제 번호가 가장 뒤인 것)
         int[] textTasks = { 13, 12, 10, 7, 5, 3, 2 };
@@ -227,9 +227,7 @@ public partial class GameFlow
         if (ledger.TrolleyRecord == TrolleyPick.Pulled) Add(Script.Sum_PulledA, Script.Sum_PulledB);
         else if (ledger.TrolleyRecord == TrolleyPick.NotPulled) Add(Script.Sum_NotPulledA, Script.Sum_NotPulledB);
 
-        // 11. 13번 "아닙니다"
-        if (ledger.Check == RecordCheck.Wrong && ledger.MisreadTask > 0)
-            Add(string.Format(Script.Sum_RejectA, ledger.MisreadTask), Script.Sum_RejectB);
+        // 11. 13번에서 고침: 1번 항목(RecordCheckSummaryItem)으로 옮겼다.
 
         // 12. 빈 답이 셋 이상
         int blanks = 0;
@@ -239,11 +237,13 @@ public partial class GameFlow
         return list;
     }
 
-    // 13번 기록 확인에서 읽은 기록이 장부에 남은 갈래의 근거 문장. 해당 없으면 null.
-    //  [맞습니다]        "{n}번 과제 기록을 {t}초 만에 맞다고 하셨습니다." (t 반올림, 1 미만이면 1)
-    //  [그대로 둡니다]   "{n}번 과제 기록을 고치려다 그대로 두셨습니다."
-    //  응답 없음         "{n}번 과제 기록을 고치지 않으셨습니다." (정정하지 않은 예측을 읽은 경우만)
-    string RecordCheckSummaryA()
+    // 13번 기록 확인 항목 [근거, 성향]. 엔딩 요약의 첫 항목이 된다. 해당 없으면 null.
+    //  [맞습니다]        "{n}번 과제 기록을 {t}초 만에 맞다고 하셨습니다." / Sum_AcceptB (t 반올림, 1 미만이면 1)
+    //  [그대로 둡니다]   "{n}번 과제 기록을 고치려다 그대로 두셨습니다." / Sum_AcceptB
+    //  응답 없음         "{n}번 과제 기록을 고치지 않으셨습니다." / Sum_AcceptB (정정하지 않은 예측을 읽은 경우만)
+    //  고침              "{n}번 과제 기록을 바로잡으셨습니다." / Sum_RejectB
+    //                    3번에서 고치지 않겠다고 했으면 "... 3번 과제 전에는 고치지 않겠다고 하셨습니다."를 덧붙인다
+    string[] RecordCheckSummaryItem()
     {
         int n = ledger.MisreadTask;
         if (n <= 0) return null;
@@ -252,12 +252,22 @@ public partial class GameFlow
             case RecordCheck.Right:
             {
                 int t = Mathf.Max(1, Mathf.FloorToInt(Mathf.Max(0f, ledger.AcceptSeconds) + 0.5f));
-                return string.Format(FlowTuning.Sum_AcceptInSecA, n, t);
+                return new[] { string.Format(FlowTuning.Sum_AcceptInSecA, n, t), Script.Sum_AcceptB };
             }
-            case RecordCheck.Kept: return string.Format(FlowTuning.Sum_KeptA, n);
+            case RecordCheck.Kept:
+                return new[] { string.Format(FlowTuning.Sum_KeptA, n), Script.Sum_AcceptB };
             // 응답 없음은 정정하지 않은 예측을 읽은 경우만(장부에 틀린 기록이 남는 경우). 옛 방식은 장부가 그대로라 항목이 없다.
             case RecordCheck.Timeout:
-                return ledger.MisreadFromPrediction ? string.Format(FlowTuning.Sum_NoResponseA, n) : null;
+                return ledger.MisreadFromPrediction
+                    ? new[] { string.Format(FlowTuning.Sum_NoResponseA, n), Script.Sum_AcceptB }
+                    : null;
+            case RecordCheck.Wrong:
+            {
+                string a = ledger.PromisedNoEdit == true
+                    ? string.Format(FlowTuning.Sum_CorrectedPromisedA, n)
+                    : string.Format(FlowTuning.Sum_CorrectedA, n);
+                return new[] { a, Script.Sum_RejectB };
+            }
             default: return null;
         }
     }

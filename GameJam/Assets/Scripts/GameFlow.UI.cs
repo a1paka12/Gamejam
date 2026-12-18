@@ -8,20 +8,21 @@ using UnityEngine.UI;
 public partial class GameFlow
 {
     // ---------- 색 ----------
-    static readonly Color BgColor = new Color32(0x10, 0x12, 0x16, 0xFF);
-    static readonly Color PaperColor = new Color32(0x16, 0x19, 0x1E, 0xFF);
-    static readonly Color FieldColor = new Color32(0x18, 0x1C, 0x22, 0xFF);
-    static readonly Color FieldDisabled = new Color32(0x14, 0x16, 0x1A, 0xFF);
-    static readonly Color MaskColor = new Color32(0x2A, 0x2F, 0x37, 0xFF);
-    static readonly Color TextColor = new Color32(0xD9, 0xDD, 0xE2, 0xFF);
-    static readonly Color DimColor = new Color32(0x7C, 0x85, 0x90, 0xFF);
-    static readonly Color AccentColor = new Color32(0x86, 0xB5, 0xAB, 0xFF);
-    static readonly Color HumanColor = new Color32(0xC4, 0x92, 0x80, 0xFF);
-    static readonly Color ButtonColor = new Color32(0x24, 0x29, 0x31, 0xFF);
-    static readonly Color ButtonHover = new Color32(0x2F, 0x36, 0x40, 0xFF);
-    static readonly Color ButtonPressed = new Color32(0x1C, 0x20, 0x26, 0xFF);
-    static readonly Color ChoiceSelected = new Color32(0x35, 0x52, 0x4D, 0xFF);
-    static readonly Color ChoiceSelectedHover = new Color32(0x3E, 0x5E, 0x58, 0xFF);
+    // 값은 FlowTuning 한곳에 있다.
+    static Color BgColor => FlowTuning.BgColor;
+    static Color PaperColor => FlowTuning.PaperColor;
+    static Color FieldColor => FlowTuning.FieldColor;
+    static Color FieldDisabled => FlowTuning.FieldDisabled;
+    static Color MaskColor => FlowTuning.MaskColor;
+    static Color TextColor => FlowTuning.TextColor;
+    static Color DimColor => FlowTuning.DimColor;
+    static Color AccentColor => FlowTuning.AccentColor;
+    static Color HumanColor => FlowTuning.HumanColor;
+    static Color ButtonColor => FlowTuning.ButtonColor;
+    static Color ButtonHover => FlowTuning.ButtonHover;
+    static Color ButtonPressed => FlowTuning.ButtonPressed;
+    static Color ChoiceSelected => FlowTuning.ChoiceSelected;
+    static Color ChoiceSelectedHover => FlowTuning.ChoiceSelectedHover;
 
     // ---------- 배치 ----------
     const float Left = 120f;
@@ -34,7 +35,10 @@ public partial class GameFlow
     RectTransform stage;    // 1920x1080 고정 영역. 모든 배치는 이 안의 왼쪽 위 기준.
     RectTransform screen;   // 지금 화면. 화면이 바뀌면 통째로 지운다.
     Text subtitle;          // 심사관 자막
-    Text recordLine;        // 과제 끝 기록 줄
+    Text recordLine;        // 과제 끝 기록 줄(사실 기록 부분, 작고 흐리게)
+    Text recordCount;       // 기록 줄 끝의 "특이점 n건"(크고 밝게)
+    int recordSerial;       // 기록 줄을 바꿀 때마다 늘린다. 늦게 지우는 코루틴이 남의 글을 지우지 않게
+    int anomaliesAtScreen;  // 이 과제 화면이 뜰 때의 특이점 수(늘었으면 숫자를 강조한다)
     Coroutine typing;
     Button primaryButton;   // 지금 화면의 주 버튼(Enter가 누른다). 없으면 null
     InputField activeInput; // 지금 받는 글 입력칸. 없으면 null
@@ -47,9 +51,10 @@ public partial class GameFlow
     Image background;
 
     // 기록 줄은 다음 과제의 첫 대사가 나올 때까지(그래도 최소 FlowTuning.RecordMinVisibleSec) 남긴다.
-    string carriedRecord;   // 마지막 ShowRecord 글. 다음 과제 화면이 이어받는다
+    string carriedRecord;   // 마지막 ShowRecord의 사실 기록 부분. 다음 과제 화면이 이어받는다
+    int carriedCount;       // 그때의 특이점 수
     float carriedShownAt;
-    string heldRecord;      // 지금 화면의 기록 줄에 이어받아 띄운 글. 첫 대사가 나오면 지운다
+    int heldSerial = -1;    // 이어받아 띄운 기록 줄의 recordSerial. 첫 대사가 나오면 지운다. 없으면 -1
     float heldShownAt;
 
     void BuildCanvas()
@@ -92,11 +97,12 @@ public partial class GameFlow
         Stretch(screen);
         subtitle = null;
         recordLine = null;
+        recordCount = null;
         primaryButton = null;
         activeInput = null;
         activeInputMultiLine = false;
         carriedRecord = null;
-        heldRecord = null;
+        heldSerial = -1;
         SignButton = null;
         HatchButton = null;
         SetBackgroundAlpha(1f);
@@ -115,6 +121,7 @@ public partial class GameFlow
     void NewTaskScreen(int task, bool form)
     {
         string carry = carriedRecord;
+        int carryCount = carriedCount;
         float carryAt = carriedShownAt;
         NewScreen();
         SetBackgroundAlpha(TaskBackgroundAlpha);
@@ -128,12 +135,17 @@ public partial class GameFlow
         PlaceCenter(subtitle.rectTransform, 960f, SubtitleY + 40f, 1600f, 90f);
 
         recordLine = MakeText(screen, "", 24, DimColor, TextAnchor.UpperLeft);
+        recordLine.horizontalOverflow = HorizontalWrapMode.Overflow;
         Place(recordLine.rectTransform, Left, RecordY, 1680f, 40f);
+        recordCount = MakeText(screen, "", FlowTuning.RecordCountFontSize, TextColor, TextAnchor.UpperLeft);
+        recordCount.horizontalOverflow = HorizontalWrapMode.Overflow;
+        Place(recordCount.rectTransform, Left, RecordY + FlowTuning.RecordCountOffsetY, 400f, 50f);
+        anomaliesAtScreen = ledger.Anomalies;
         if (!string.IsNullOrEmpty(carry))
         {
             // 앞 과제의 기록 줄을 이어서 띄운다. 이 과제의 첫 대사가 나올 때 지운다.
-            recordLine.text = carry;
-            heldRecord = carry;
+            SetRecordLine(carry, carryCount);
+            heldSerial = recordSerial;
             heldShownAt = carryAt;
         }
 
@@ -193,21 +205,59 @@ public partial class GameFlow
     // 이어받아 띄운 앞 과제 기록 줄을 지운다. 뜬 지 RecordMinVisibleSec이 안 됐으면 그때 지운다.
     void ReleaseHeldRecord()
     {
-        if (heldRecord == null) return;
-        string text = heldRecord;
-        heldRecord = null;
+        if (heldSerial < 0) return;
+        int serial = heldSerial;
+        heldSerial = -1;
         float clearAt = heldShownAt + FlowTuning.RecordMinVisibleSec;
         if (Time.unscaledTime >= clearAt)
         {
-            if (recordLine != null && recordLine.text == text) recordLine.text = "";
+            if (serial == recordSerial) SetRecordRaw("");
         }
-        else StartCoroutine(ClearRecordAt(recordLine, text, clearAt));
+        else StartCoroutine(ClearRecordAt(recordLine, serial, clearAt));
     }
 
-    static IEnumerator ClearRecordAt(Text line, string text, float at)
+    IEnumerator ClearRecordAt(Text line, int serial, float at)
     {
         while (Time.unscaledTime < at) yield return null;
-        if (line != null && line.text == text) line.text = "";
+        if (line != null && line == recordLine && serial == recordSerial) SetRecordRaw("");
+    }
+
+    // 기록 줄: 사실 기록은 작고 흐리게, 끝의 "특이점 n건"만 크고 밝게. flash면 숫자를 강조색에서 본문색으로.
+    void SetRecordLine(string body, int anomalies, bool flash = false)
+    {
+        recordSerial++;
+        if (recordLine == null) return;
+        recordLine.text = body + " · ";
+        if (recordCount == null) return;
+        recordCount.text = "특이점 " + anomalies + "건";
+        Place(recordCount.rectTransform, Left + recordLine.preferredWidth + 2f, RecordY + FlowTuning.RecordCountOffsetY, 400f, 50f);
+        recordCount.color = TextColor;
+        if (flash) StartCoroutine(FlashCount(recordCount, recordSerial));
+    }
+
+    // 기록 줄 자리에 글 한 줄만(정정 중 표시 등). "특이점 n건"은 지운다.
+    void SetRecordRaw(string text)
+    {
+        recordSerial++;
+        if (recordLine != null) recordLine.text = text;
+        if (recordCount != null) recordCount.text = "";
+    }
+
+    IEnumerator FlashCount(Text t, int serial)
+    {
+        float t0 = Time.unscaledTime;
+        float hold = FlowTuning.RecordCountFlashHoldSec, fade = FlowTuning.RecordCountFlashFadeSec;
+        while (t != null && serial == recordSerial)
+        {
+            float e = Time.unscaledTime - t0;
+            if (e >= hold + fade)
+            {
+                t.color = TextColor;
+                yield break;
+            }
+            t.color = Color.Lerp(AccentColor, TextColor, e <= hold ? 0f : (e - hold) / fade);
+            yield return null;
+        }
     }
 
     IEnumerator Say(params string[] lines)
@@ -233,9 +283,10 @@ public partial class GameFlow
     // 이어받아 첫 대사가 나올 때까지(최소 RecordMinVisibleSec) 남는다.
     IEnumerator ShowRecord(string body, bool quick = false)
     {
-        string text = body + ledger.RecordLineSuffix();
-        if (recordLine != null) recordLine.text = text;
-        carriedRecord = text;
+        // 이 과제에서 특이점이 늘었으면 숫자를 잠깐 강조한다.
+        SetRecordLine(body, ledger.Anomalies, ledger.Anomalies > anomaliesAtScreen);
+        carriedRecord = body;
+        carriedCount = ledger.Anomalies;
         carriedShownAt = Time.unscaledTime;
         yield return new WaitForSeconds(quick ? FlowTuning.FollowRecordHoldSec : GameConfig.RecordLineHoldSec);
     }
@@ -248,10 +299,10 @@ public partial class GameFlow
         while (Time.unscaledTime - t0 < dur)
         {
             int dots = Mathf.Min(3, Mathf.FloorToInt((Time.unscaledTime - t0) / FlowTuning.CorrectionDotSec));
-            if (recordLine != null) recordLine.text = FlowTuning.CorrectingLabel + new string('.', dots);
+            SetRecordRaw(FlowTuning.CorrectingLabel + new string('.', dots));
             yield return null;
         }
-        if (recordLine != null) recordLine.text = "";
+        SetRecordRaw("");
     }
 
     IEnumerator TypeText(Text t, string s, float perChar = -1f)
@@ -353,6 +404,7 @@ public partial class GameFlow
         b.targetGraphic = img;
         b.navigation = new Navigation { mode = Navigation.Mode.None };
         SetButtonColors(b, ButtonColor, ButtonHover);
+        SetBorder(b, FlowTuning.ButtonBorder); // 글자보다 먼저 만들어 글자 뒤에 깔린다
 
         var t = MakeText(rt, label, size, TextColor, TextAnchor.MiddleCenter);
         Stretch(t.rectTransform);
@@ -370,6 +422,37 @@ public partial class GameFlow
         return b;
     }
 
+    // 버튼 테두리. 버튼 바탕은 ColorBlock이 CanvasRenderer 색으로 칠하므로(Outline 효과를 쓰면 테두리까지 같이 어두워진다)
+    // 자식 Image 네 개로 안쪽 가장자리에 선을 긋는다. 자식은 버튼 색칠의 영향을 받지 않는다.
+    static void SetBorder(Selectable b, Color c)
+    {
+        if (b == null) return;
+        var frame = b.transform.Find("Border") as RectTransform;
+        if (frame == null)
+        {
+            frame = NewRect("Border", b.transform);
+            Stretch(frame);
+            float w = FlowTuning.BorderWidth;
+            Edge(frame, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -w), Vector2.zero);  // 위
+            Edge(frame, new Vector2(0f, 0f), new Vector2(1f, 0f), Vector2.zero, new Vector2(0f, w));   // 아래
+            Edge(frame, new Vector2(0f, 0f), new Vector2(0f, 1f), Vector2.zero, new Vector2(w, 0f));   // 왼쪽
+            Edge(frame, new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-w, 0f), Vector2.zero);  // 오른쪽
+        }
+        foreach (var img in frame.GetComponentsInChildren<Image>(true)) img.color = c;
+    }
+
+    static void Edge(RectTransform parent, Vector2 aMin, Vector2 aMax, Vector2 oMin, Vector2 oMax)
+    {
+        var rt = NewRect("Edge", parent);
+        rt.anchorMin = aMin;
+        rt.anchorMax = aMax;
+        rt.pivot = new Vector2(0.5f, 0.5f);
+        rt.offsetMin = oMin;
+        rt.offsetMax = oMax;
+        var img = rt.gameObject.AddComponent<Image>();
+        img.raycastTarget = false;
+    }
+
     static void DeselectUi()
     {
         var es = EventSystem.current;
@@ -381,6 +464,7 @@ public partial class GameFlow
     {
         var b = MakeButton(parent, label, FlowTuning.PrimaryFontSize, onClick);
         SetButtonColors(b, FlowTuning.PrimaryColor, FlowTuning.PrimaryHover);
+        SetBorder(b, FlowTuning.PrimaryBorder);
         Place((RectTransform)b.transform, FlowTuning.PrimaryX, FlowTuning.PrimaryY, FlowTuning.PrimaryW, FlowTuning.PrimaryH);
         primaryButton = b;
         return b;
@@ -391,6 +475,7 @@ public partial class GameFlow
     {
         var b = MakeButton(parent, label, FlowTuning.SecondaryFontSize, onClick);
         SetButtonColors(b, FlowTuning.SecondaryColor, FlowTuning.SecondaryHover);
+        SetBorder(b, FlowTuning.SecondaryBorder);
         var t = b.GetComponentInChildren<Text>();
         if (t != null) t.color = FlowTuning.SecondaryTextColor;
         Place((RectTransform)b.transform, FlowTuning.SecondaryX, FlowTuning.SecondaryY, FlowTuning.SecondaryW, FlowTuning.SecondaryH);
