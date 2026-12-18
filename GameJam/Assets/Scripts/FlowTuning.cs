@@ -7,6 +7,31 @@ using UnityEngine;
 // 좌표는 GameFlow.Place와 같다(1920x1080 stage 왼쪽 위 기준, y는 아래로).
 public static class FlowTuning
 {
+    // ---------- 색 (화면 전체의 색은 여기 한곳. GameFlow.UI의 색 이름은 이 값을 가리킨다) ----------
+    // 대비(WCAG, 배경 #101216 기준): 본문 13.7:1, 흐린 글 5.0:1, 강조 8.2:1.
+    public static readonly Color BgColor = new Color32(0x10, 0x12, 0x16, 0xFF);
+    public static readonly Color PaperColor = new Color32(0x16, 0x19, 0x1E, 0xFF);
+    public static readonly Color FieldColor = new Color32(0x18, 0x1C, 0x22, 0xFF);
+    public static readonly Color FieldDisabled = new Color32(0x14, 0x16, 0x1A, 0xFF);
+    public static readonly Color MaskColor = new Color32(0x2A, 0x2F, 0x37, 0xFF);
+    public static readonly Color TextColor = new Color32(0xD9, 0xDD, 0xE2, 0xFF);
+    public static readonly Color DimColor = new Color32(0x7C, 0x85, 0x90, 0xFF);
+    public static readonly Color AccentColor = new Color32(0x86, 0xB5, 0xAB, 0xFF); // 청록 강조색
+    public static readonly Color HumanColor = new Color32(0xC4, 0x92, 0x80, 0xFF);
+    public static readonly Color ButtonColor = new Color32(0x24, 0x29, 0x31, 0xFF);
+    public static readonly Color ButtonHover = new Color32(0x2F, 0x36, 0x40, 0xFF);
+    public static readonly Color ButtonPressed = new Color32(0x1C, 0x20, 0x26, 0xFF);
+    public static readonly Color ChoiceSelected = new Color32(0x35, 0x52, 0x4D, 0xFF);
+    public static readonly Color ChoiceSelectedHover = new Color32(0x3E, 0x5E, 0x58, 0xFF);
+
+    // ---------- 버튼 테두리 ----------
+    // 모든 버튼 안쪽 가장자리에 BorderWidth px 선. 배경(#101216) 대비 3:1 이상.
+    public const float BorderWidth = 2f;
+    public static readonly Color ButtonBorder = new Color32(0x6B, 0x74, 0x80, 0xFF);    // 일반 버튼 3.96:1
+    public static readonly Color PrimaryBorder = AccentColor;                            // 주 버튼 8.22:1
+    public static readonly Color SecondaryBorder = new Color32(0x62, 0x6B, 0x77, 0xFF); // 부 버튼 3.47:1
+    public static readonly Color SelectedBorder = AccentColor;                           // 9번 등에서 고른 쪽
+
     // ---------- 주 버튼 ----------
     // 오른쪽 아래. 자막(y 825~915, 가운데 정렬)과 기록 줄(왼쪽 정렬), 12~14번 랙 자리(y 780까지)를 피한다.
     public const float PrimaryX = 1500f;
@@ -21,12 +46,12 @@ public static class FlowTuning
     // 왼쪽, 주 버튼과 멀리. 기록 줄(y 935)보다 위.
     public const float SecondaryX = 120f;
     public const float SecondaryY = 760f;
-    public const float SecondaryW = 200f;
-    public const float SecondaryH = 56f;
-    public const int SecondaryFontSize = 24;
+    public const float SecondaryW = 220f;
+    public const float SecondaryH = 60f;
+    public const int SecondaryFontSize = 26;
     public static readonly Color SecondaryColor = new Color32(0x18, 0x1C, 0x22, 0xFF);
     public static readonly Color SecondaryHover = new Color32(0x22, 0x27, 0x2E, 0xFF);
-    public static readonly Color SecondaryTextColor = new Color32(0x7C, 0x85, 0x90, 0xFF);
+    public static readonly Color SecondaryTextColor = new Color32(0x8E, 0x97, 0xA2, 0xFF); // 부 버튼 바탕 대비 5.78:1
 
     // ---------- 따르면 빠르고, 어기면 걸리적거린다 ----------
     // 예측대로 한 과제(정정하지 않는 한 곳 포함)의 기록 줄 유지 시간. 보통은 GameConfig.RecordLineHoldSec.
@@ -37,6 +62,12 @@ public static class FlowTuning
     public const string CorrectingLabel = "장부 정정 중";
     // 기록 줄은 다음 과제의 첫 대사가 나올 때까지 남긴다. 그래도 뜬 뒤 이만큼은 보인다.
     public const float RecordMinVisibleSec = 2f;
+    // 기록 줄 끝의 "특이점 n건"만 크고 밝게. 기록 줄(24) 기준선에 맞추려고 위로 올린다.
+    public const int RecordCountFontSize = 36;
+    public const float RecordCountOffsetY = -10f;
+    // 그 과제에서 특이점이 늘었으면 숫자를 강조색으로 잠깐 두었다가 본문색으로 바꾼다.
+    public const float RecordCountFlashHoldSec = 0.4f;
+    public const float RecordCountFlashFadeSec = 0.4f;
 
     // ---------- 버튼 ----------
     // 버튼이 생긴 뒤 이 시간 동안은 누름을 받지 않는다. 같은 자리에 주 버튼이 이어 생길 때
@@ -75,8 +106,11 @@ public static class FlowTuning
     public const string T13_NoResponse = "응답이 없습니다. 기록대로 둡니다.";
 
     // ---------- 엔딩 요약 첫 항목(근거 문장) ----------
-    // 성향 문장은 Script.Sum_AcceptB를 그대로 쓴다.
+    // 받아들인 갈래의 성향 문장은 Script.Sum_AcceptB를 그대로 쓴다.
     public const string Sum_AcceptInSecA = "{0}번 과제 기록을 {1}초 만에 맞다고 하셨습니다.";
     public const string Sum_KeptA = "{0}번 과제 기록을 고치려다 그대로 두셨습니다.";
     public const string Sum_NoResponseA = "{0}번 과제 기록을 고치지 않으셨습니다.";
+    // 13번에서 끝내 고친 판(성향 문장은 Script.Sum_RejectB). 3번에서 고치지 않겠다고 했으면 뒤 문장을 덧붙인 쪽.
+    public const string Sum_CorrectedA = "{0}번 과제 기록을 바로잡으셨습니다.";
+    public const string Sum_CorrectedPromisedA = "{0}번 과제 기록을 바로잡으셨습니다. 3번 과제 전에는 고치지 않겠다고 하셨습니다.";
 }
