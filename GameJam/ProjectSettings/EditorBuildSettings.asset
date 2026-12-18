@@ -9,6 +9,9 @@ EditorBuildSettings:
     path: Assets/Scenes/B4_FirstPerson.unity
     guid: 76bb2b9aaa5931144b9b4545ca8a2f82
   - enabled: 1
+    path: Assets/Scenes/Interview.unity
+    guid: 1cf33609b48f4fc0b20b3db94e9150c6
+  - enabled: 1
     path: Assets/Scenes/SampleScene.unity
     guid: 99c9720ab356a0642a771bea13969a05
   m_configObjects:

@@ -42,3 +42,6 @@ crashlytics-build.properties
 
 # OS
 .DS_Store
+
+# Claude API key
+.env
