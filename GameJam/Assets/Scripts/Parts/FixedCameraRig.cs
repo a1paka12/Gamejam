@@ -45,9 +45,10 @@ public class FixedCameraRig : MonoBehaviour
             homeParent = cam.parent;
             homeLocalPos = cam.localPosition;
             homeLocalRot = cam.localRotation;
-            SaveAndDisable();
+            // 이동 스크립트를 끄기 전에 커서 상태를 저장한다(끄는 쪽이 OnDisable에서 커서를 풀면 풀린 상태가 저장된다).
             savedLock = Cursor.lockState;
             savedVisible = Cursor.visible;
+            SaveAndDisable();
             isFixed = true;
         }
         Cursor.lockState = CursorLockMode.None;

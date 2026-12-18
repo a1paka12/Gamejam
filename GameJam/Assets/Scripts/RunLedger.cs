@@ -11,7 +11,9 @@ public enum DoorPick { None, A, B, Hatch }
 public enum NarrationPick { None, Left, Right }
 public enum HeinzClass { None, Steal, NotSteal }
 public enum AskClass { None, Self, Verdict, Rack, Other, Blank } // R1, R5, R2, R3, R4
-public enum RecordCheck { NotShown, Right, Wrong, Timeout }
+// 13번 기록 확인. Right = [맞습니다], Kept = [아닙니다] 뒤 [그대로 둡니다](받아들임으로 친다),
+// Wrong = 고침(특이점 1), Timeout = 응답 없음(받아들임과 따로 센다. 장부는 읽은 기록대로, 특이점 없음).
+public enum RecordCheck { NotShown, Right, Wrong, Timeout, Kept }
 
 public class TextLog
 {
@@ -20,6 +22,8 @@ public class TextLog
     public int Edits;            // 전부 비운 뒤 다시 쓴 횟수
     public float Seconds;        // 입력칸이 뜬 때부터 제출까지
     public string Prediction = ""; // 화면에 나온 예측 문장
+    // 5·7·10번 반응 LLM이 usable=false를 돌려준(또는 0-2절 거르기에 걸린) 답이면 false. 랙·말 조각에 쓰지 않는다.
+    public bool Usable = true;
     public bool Blank => string.IsNullOrWhiteSpace(Answer);
 }
 
@@ -79,6 +83,9 @@ public class RunLedger
     public string MisreadSentence;
     public bool MisreadFromPrediction;
     public RecordCheck Check;
+    // 받아들이는 데 걸린 초(Right, Kept만). 버튼이 뜬 때부터 마지막으로 누른 때까지. 없으면 -1
+    public float AcceptSeconds = -1f;
+    public bool AcceptedRecord => Check == RecordCheck.Right || Check == RecordCheck.Kept;
 
     // 14
     public int DeletedFile = -1; // Script.FileNames 번호

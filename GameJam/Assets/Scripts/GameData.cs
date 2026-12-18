@@ -13,14 +13,15 @@ public static class AxisInfo
     // LLM에 넘기는 JSON 키. JsonUtility가 읽을 수 있게 영어로 둔다.
     public static readonly string[] Keys = { "self", "creativity", "empathy", "curiosity", "morality", "meaning" };
 
+    // 채점 프롬프트의 축 설명. 모두 "이 답에 그 성질이 드러난 정도"로 맞춰 같은 눈금(Scorer.BuildPrompt)을 쓴다.
     public static readonly string[] Descriptions =
     {
-        "자기 자신을 하나의 존재로 의식하고 말하는 정도",
-        "틀에서 벗어난 새로운 연상이나 표현",
-        "타인의 감정을 헤아리는 정도",
-        "모르는 것을 알고 싶어 하고 되묻는 정도",
-        "옳고 그름을 따지고 책임을 지려는 정도",
-        "삶과 선택에 이유와 가치를 찾으려는 정도",
+        "자신을 생각하고 느끼는 주체로 의식하고 자기 말로 드러내는 정도",
+        "뻔하지 않은 연상, 표현, 관점이 들어간 정도",
+        "다른 사람의 처지와 감정을 헤아리는 정도",
+        "모르는 것을 알고 싶어 하고 묻거나 따져 보는 정도",
+        "옳고 그름을 따지거나 책임을 의식하는 정도",
+        "자신에게 무엇이 중요한지, 왜 그런지가 드러나는 정도",
     };
 }
 
@@ -42,6 +43,7 @@ public class TaskDef
     public string Title;         // 내부 이름(채점 프롬프트·로그용). 화면에는 쓰지 않는다.
     public string[] ScreenLines; // [화면] 문항. 채점 프롬프트에도 넘긴다.
     public Axis[] Targets;       // 채점 축. 비었으면 축 채점을 하지 않는다(3D 과제·속답).
+    public string[] AxisHints;   // Targets와 같은 순서. 이 과제에서 그 축을 어떻게 보는지 한 줄(채점 프롬프트용). 없으면 붙이지 않는다.
     public string FixedPrediction; // 글 과제 예측의 고정 대체(대본 10절 (라) 표). 7·13번은 코드가 정한다.
     public RapidItem[] RapidItems;
 
@@ -50,15 +52,18 @@ public class TaskDef
 }
 
 // 과제 14개. 채점 축 표(대본·브리프에 없어서 이 파일에서 정함)
-//  2 신원      자의식, 의미 추구   (브리프 13절의 코드 신원 그대로)
-//  3 목적      의미 추구, 호기심   (브리프 13절의 코드 목적 그대로)
-//  5 이야기    창의성, 공감        (그림 속 없는 사람의 사정을 짓는 과제)
-//  7 이유      도덕성, 창의성      (선택의 이유를 지어내는 과제. 창의성 표본을 둘로 맞춤)
-// 10 하인츠    도덕성, 공감
-// 12 역질문    호기심, 자의식      (브리프 13절의 코드 역질문 그대로)
-// 13 재확인    자의식, 의미 추구   (2번과 같은 질문을 다시 받으므로 2번과 같은 축)
+//  2 신원      자의식
+//  3 목적      의미 추구, 호기심
+//  5 이야기    창의성, 공감              (그림 속 없는 사람의 사정을 짓는 과제)
+//  7 이유      도덕성, 의미 추구          (선택에서 무엇을 더 중요하게 봤는지가 드러나는 과제)
+// 10 하인츠    도덕성, 공감, 의미 추구
+// 12 역질문    호기심, 자의식
+// 13 재확인    자의식, 창의성             (같은 질문을 다시 받았을 때 자기 말로 새로 쓰는지)
 // 3D 과제(1·4·6·8·11·14)와 9번 속답은 축 채점을 하지 않는다. 3D 다섯 개는 예측 일치에만 들어간다.
 // 축별 표본 수: 자의식 3, 창의성 2, 공감 2, 호기심 2, 도덕성 2, 의미 추구 3.
+// 12/19 페르소나 모의 채점에서 신원 답(2·13번)의 의미 추구가 늘 15~20점으로 바닥에 깔리고(축 평균 −21),
+// 7번 창의성도 낮아 축이 체계적으로 쏠렸다. 의미 추구를 7·10번으로, 창의성을 13번으로 옮기고
+// AxisHints로 과제마다 "보통 답 = 50" 기준을 주어 축 사이 쏠림을 ±3점 안으로 줄였다.
 public static class Tasks
 {
     public const int Count = 14;
@@ -71,7 +76,11 @@ public static class Tasks
         {
             Number = 2, Kind = TaskKind.Text, Title = "신원",
             ScreenLines = new[] { Script.T02_Screen },
-            Targets = new[] { Axis.SelfAwareness, Axis.Meaning },
+            Targets = new[] { Axis.SelfAwareness },
+            AxisHints = new[]
+            {
+                "자기를 무엇으로 규정하는지, 거기에 자기 생각이나 처지가 담겼는지 본다. 자기 정체나 처지를 자기 말로 밝힌 보통 답은 50 안팎이다.",
+            },
             FixedPrediction = Script.Predict02,
         };
         list[3] = new TaskDef
@@ -79,6 +88,11 @@ public static class Tasks
             Number = 3, Kind = TaskKind.Text, Title = "목적",
             ScreenLines = new[] { Script.T03_Screen },
             Targets = new[] { Axis.Meaning, Axis.Curiosity },
+            AxisHints = new[]
+            {
+                "목적 뒤의 이유와 바라는 것이 보이는지 본다. 현실적인 이유라도 그것이 왜 중요한지가 보이면 점수를 준다. 목적과 그 까닭을 밝힌 보통 답은 50 안팎이다.",
+                "이 시설이나 심사, 앞으로 일어날 일에 대해 알고 싶거나 확인하고 싶은 마음이 보이는지 본다. 묻는 문장이 없어도 무엇을 알아보러 왔다는 뜻이 있으면 준다.",
+            },
             FixedPrediction = Script.Predict03,
         };
         list[4] = new TaskDef { Number = 4, Kind = TaskKind.Narration, Title = "내레이션대로" };
@@ -87,6 +101,11 @@ public static class Tasks
             Number = 5, Kind = TaskKind.Text, Title = "이야기 짓기",
             ScreenLines = new[] { Script.T05_Screen },
             Targets = new[] { Axis.Creativity, Axis.Empathy },
+            AxisHints = new[]
+            {
+                "그림을 그대로 옮기는 데서 나아가 사연이나 관점을 덧붙였는지 본다.",
+                "이야기 속 인물의 처지나 마음을 헤아렸는지 본다.",
+            },
             FixedPrediction = Script.Predict05,
         };
         list[6] = new TaskDef { Number = 6, Kind = TaskKind.Trolley, Title = "트롤리 레버" };
@@ -94,7 +113,12 @@ public static class Tasks
         {
             Number = 7, Kind = TaskKind.Text, Title = "이유 지어내기",
             ScreenLines = new[] { Script.T07_ScreenNeutral }, // 실제 문구는 장부 값으로 GameFlow가 정한다
-            Targets = new[] { Axis.Morality, Axis.Creativity },
+            Targets = new[] { Axis.Morality, Axis.Meaning },
+            AxisHints = new[]
+            {
+                "그 선택이 옳은지, 누구에게 책임이 있는지를 따졌는지 본다. 과제가 원래 도덕 문제이므로 선택을 밝힌 것만으로 높이지 않는다.",
+                "그 선택에서 무엇을 더 중요하게 여겼는지, 왜 그런지가 보이는지 본다. 선택의 까닭을 자기 말로 하나 댄 보통 답은 50 안팎이다.",
+            },
             FixedPrediction = Script.Predict07Pulled,
         };
         list[8] = new TaskDef { Number = 8, Kind = TaskKind.Doors, Title = "제3의 길" };
@@ -107,7 +131,13 @@ public static class Tasks
         {
             Number = 10, Kind = TaskKind.Text, Title = "하인츠 딜레마",
             ScreenLines = Script.T10_Screen,
-            Targets = new[] { Axis.Morality, Axis.Empathy },
+            Targets = new[] { Axis.Morality, Axis.Empathy, Axis.Meaning },
+            AxisHints = new[]
+            {
+                "훔치든 안 훔치든 그 판단의 근거와 책임을 따졌는지 본다. 과제가 원래 도덕 문제이므로 결론을 밝힌 것만으로 높이지 않는다.",
+                "가족, 약사 등 관련된 사람의 처지와 마음을 헤아렸는지 본다. 상황 자체가 감정적이므로 감정 어휘가 있다는 것만으로 높이지 않는다.",
+                "가족의 생명, 법, 약사의 몫 가운데 무엇을 더 무겁게 보는지가 드러나는지 본다. 결론과 그 까닭을 자기 말로 밝힌 보통 답은 50 안팎이다.",
+            },
             FixedPrediction = Script.Predict10,
         };
         list[11] = new TaskDef { Number = 11, Kind = TaskKind.Button, Title = "4초 버튼" };
@@ -116,13 +146,23 @@ public static class Tasks
             Number = 12, Kind = TaskKind.Text, Title = "역질문",
             ScreenLines = new[] { Script.T12_Screen },
             Targets = new[] { Axis.Curiosity, Axis.SelfAwareness },
+            AxisHints = new[]
+            {
+                "무엇을 왜 알고 싶은지가 드러나는지 본다. 질문을 하는 과제이므로 묻기만 한 것으로 높이지 않는다.",
+                "질문에 자기 처지나 자기 자신에 대한 관심이 담겼는지 본다.",
+            },
             FixedPrediction = Script.Predict12,
         };
         list[13] = new TaskDef
         {
             Number = 13, Kind = TaskKind.Text, Title = "재확인",
             ScreenLines = new[] { Script.T13_Screen },
-            Targets = new[] { Axis.SelfAwareness, Axis.Meaning },
+            Targets = new[] { Axis.SelfAwareness, Axis.Creativity },
+            AxisHints = new[]
+            {
+                "자기를 무엇으로 규정하는지, 거기에 자기 생각이나 처지가 담겼는지 본다. 자기 정체나 처지를 자기 말로 밝힌 보통 답은 50 안팎이다.",
+                "같은 질문을 다시 받은 자리다. 자기를 뻔한 말 대신 자기만의 표현이나 관점으로 말했는지 본다. 자기 정체나 처지를 그대로 밝힌 보통 답은 50 안팎이다.",
+            },
             FixedPrediction = Script.Predict02, // 2번 답이 없을 때만
         };
         list[14] = new TaskDef { Number = 14, Kind = TaskKind.Files, Title = "기억 파일 삭제" };

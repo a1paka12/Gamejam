@@ -36,6 +36,21 @@ public partial class GameFlow
     Text subtitle;          // 심사관 자막
     Text recordLine;        // 과제 끝 기록 줄
     Coroutine typing;
+    Button primaryButton;   // 지금 화면의 주 버튼(Enter가 누른다). 없으면 null
+    InputField activeInput; // 지금 받는 글 입력칸. 없으면 null
+    bool activeInputMultiLine; // 지금 입력칸이 여러 줄 과제(5, 10)인가. 그러면 Enter는 줄바꿈
+    bool composingLastFrame;   // 직전 프레임에 한글 조합 중이었나(조합 확정용 Enter를 제출로 받지 않으려고)
+
+    // 배경 판. 과제 화면에서는 TaskBackgroundAlpha, 그 밖의 화면(뉴스, 안내문, 판정 이후)에서는 불투명.
+    // 걷는 씬에서 WorldBridge가 TaskBackgroundAlpha를 낮춰 3D가 비쳐 보이게 한다.
+    public float TaskBackgroundAlpha = 1f;
+    Image background;
+
+    // 기록 줄은 다음 과제의 첫 대사가 나올 때까지(그래도 최소 FlowTuning.RecordMinVisibleSec) 남긴다.
+    string carriedRecord;   // 마지막 ShowRecord 글. 다음 과제 화면이 이어받는다
+    float carriedShownAt;
+    string heldRecord;      // 지금 화면의 기록 줄에 이어받아 띄운 글. 첫 대사가 나오면 지운다
+    float heldShownAt;
 
     void BuildCanvas()
     {
@@ -58,6 +73,7 @@ public partial class GameFlow
         var bgImg = bg.gameObject.AddComponent<Image>();
         bgImg.color = BgColor;
         bgImg.raycastTarget = false;
+        background = bgImg;
 
         stage = NewRect("Stage", canvasGo.transform);
         stage.anchorMin = stage.anchorMax = new Vector2(0.5f, 0.5f);
@@ -70,18 +86,38 @@ public partial class GameFlow
     void NewScreen()
     {
         StopTyping();
+        if (activeInput != null) SetIme(false);
         if (screen != null) Destroy(screen.gameObject);
         screen = NewRect("Screen", stage);
         Stretch(screen);
         subtitle = null;
         recordLine = null;
+        primaryButton = null;
+        activeInput = null;
+        activeInputMultiLine = false;
+        carriedRecord = null;
+        heldRecord = null;
+        SignButton = null;
+        HatchButton = null;
+        SetBackgroundAlpha(1f);
         ClearSlots();
+    }
+
+    void SetBackgroundAlpha(float a)
+    {
+        if (background == null) return;
+        var c = BgColor;
+        c.a = BgColor.a * Mathf.Clamp01(a);
+        background.color = c;
     }
 
     // 과제 화면 공통: (서류면) 양식 머리, 진행 표시, 자막, 기록 줄, (12~14) 랙 자리.
     void NewTaskScreen(int task, bool form)
     {
+        string carry = carriedRecord;
+        float carryAt = carriedShownAt;
         NewScreen();
+        SetBackgroundAlpha(TaskBackgroundAlpha);
 
         if (form) MakeFormHeader(screen, Left, 50f);
 
@@ -93,6 +129,13 @@ public partial class GameFlow
 
         recordLine = MakeText(screen, "", 24, DimColor, TextAnchor.UpperLeft);
         Place(recordLine.rectTransform, Left, RecordY, 1680f, 40f);
+        if (!string.IsNullOrEmpty(carry))
+        {
+            // 앞 과제의 기록 줄을 이어서 띄운다. 이 과제의 첫 대사가 나올 때 지운다.
+            recordLine.text = carry;
+            heldRecord = carry;
+            heldShownAt = carryAt;
+        }
 
         if (task >= 12)
         {
@@ -122,13 +165,49 @@ public partial class GameFlow
     {
         if (subtitle == null || string.IsNullOrEmpty(line)) yield break;
         StopTyping();
+        ReleaseHeldRecord();
         subtitle.text = "";
+        LineSound(line);
         for (int i = 1; i <= line.Length; i++)
         {
             subtitle.text = line.Substring(0, i);
+            CharSound();
             yield return new WaitForSeconds(GameConfig.TypeCharSec);
         }
         yield return new WaitForSeconds(HoldFor(line));
+    }
+
+    // 심사관 대사 소리(AudioDirector). 뉴스·안내문 글에는 부르지 않는다.
+    static void LineSound(string line)
+    {
+        try { AudioDirector.LineStarted?.Invoke(line); }
+        catch (Exception e) { Debug.LogException(e); }
+    }
+
+    static void CharSound()
+    {
+        try { AudioDirector.CharTyped?.Invoke(); }
+        catch (Exception e) { Debug.LogException(e); }
+    }
+
+    // 이어받아 띄운 앞 과제 기록 줄을 지운다. 뜬 지 RecordMinVisibleSec이 안 됐으면 그때 지운다.
+    void ReleaseHeldRecord()
+    {
+        if (heldRecord == null) return;
+        string text = heldRecord;
+        heldRecord = null;
+        float clearAt = heldShownAt + FlowTuning.RecordMinVisibleSec;
+        if (Time.unscaledTime >= clearAt)
+        {
+            if (recordLine != null && recordLine.text == text) recordLine.text = "";
+        }
+        else StartCoroutine(ClearRecordAt(recordLine, text, clearAt));
+    }
+
+    static IEnumerator ClearRecordAt(Text line, string text, float at)
+    {
+        while (Time.unscaledTime < at) yield return null;
+        if (line != null && line.text == text) line.text = "";
     }
 
     IEnumerator Say(params string[] lines)
@@ -144,14 +223,35 @@ public partial class GameFlow
     {
         if (subtitle == null) return;
         StopTyping();
+        ReleaseHeldRecord();
+        LineSound(line);
         typing = StartCoroutine(TypeText(subtitle, line));
     }
 
     // 과제 끝 기록 줄. 끝에 누적 특이점이 붙는다.
-    IEnumerator ShowRecord(string body)
+    // quick: 예측대로 한 과제(정정하지 않는 한 곳 포함)는 짧게 두고 바로 넘어간다. 기록 줄 자체는 다음 과제 화면이
+    // 이어받아 첫 대사가 나올 때까지(최소 RecordMinVisibleSec) 남는다.
+    IEnumerator ShowRecord(string body, bool quick = false)
     {
-        if (recordLine != null) recordLine.text = body + ledger.RecordLineSuffix();
-        yield return new WaitForSeconds(GameConfig.RecordLineHoldSec);
+        string text = body + ledger.RecordLineSuffix();
+        if (recordLine != null) recordLine.text = text;
+        carriedRecord = text;
+        carriedShownAt = Time.unscaledTime;
+        yield return new WaitForSeconds(quick ? FlowTuning.FollowRecordHoldSec : GameConfig.RecordLineHoldSec);
+    }
+
+    // 예측과 다르게 했을 때 반응 줄 전에 멈춘다. 기록 줄 자리에 "장부 정정 중"이 점 세 개까지 늘어난다.
+    IEnumerator CorrectionPause()
+    {
+        float t0 = Time.unscaledTime;
+        float dur = FlowTuning.CorrectionPauseSec;
+        while (Time.unscaledTime - t0 < dur)
+        {
+            int dots = Mathf.Min(3, Mathf.FloorToInt((Time.unscaledTime - t0) / FlowTuning.CorrectionDotSec));
+            if (recordLine != null) recordLine.text = FlowTuning.CorrectingLabel + new string('.', dots);
+            yield return null;
+        }
+        if (recordLine != null) recordLine.text = "";
     }
 
     IEnumerator TypeText(Text t, string s, float perChar = -1f)
@@ -257,8 +357,103 @@ public partial class GameFlow
         var t = MakeText(rt, label, size, TextColor, TextAnchor.MiddleCenter);
         Stretch(t.rectTransform);
 
-        if (onClick != null) b.onClick.AddListener(() => onClick());
+        // 생긴 직후 FlowTuning.ButtonArmSec 동안은 누름을 받지 않는다(같은 자리에 이어 생긴 버튼이 더블클릭의
+        // 두 번째 클릭을 받지 않게). Enter도 onClick을 거치므로 같이 막힌다.
+        float armAt = Time.unscaledTime + FlowTuning.ButtonArmSec;
+        if (onClick != null) b.onClick.AddListener(() =>
+        {
+            if (Time.unscaledTime < armAt) return;
+            onClick();
+        });
+        // 누른 버튼이 선택된 채 남으면 Enter가 UI 모듈의 Submit으로 그 버튼을 한 번 더 누른다. 선택을 풀어 둔다.
+        b.onClick.AddListener(DeselectUi);
         return b;
+    }
+
+    static void DeselectUi()
+    {
+        var es = EventSystem.current;
+        if (es != null && !es.alreadySelecting) es.SetSelectedGameObject(null);
+    }
+
+    // 넘어가는 버튼. 모든 화면에서 같은 자리·크기·모양이고, Enter가 누른다.
+    Button MakePrimaryButton(Transform parent, string label, Action onClick)
+    {
+        var b = MakeButton(parent, label, FlowTuning.PrimaryFontSize, onClick);
+        SetButtonColors(b, FlowTuning.PrimaryColor, FlowTuning.PrimaryHover);
+        Place((RectTransform)b.transform, FlowTuning.PrimaryX, FlowTuning.PrimaryY, FlowTuning.PrimaryW, FlowTuning.PrimaryH);
+        primaryButton = b;
+        return b;
+    }
+
+    // 주 버튼과 떨어진 자리에 더 작고 흐리게 두는 버튼. Enter와 이어지지 않는다.
+    Button MakeSecondaryButton(Transform parent, string label, Action onClick)
+    {
+        var b = MakeButton(parent, label, FlowTuning.SecondaryFontSize, onClick);
+        SetButtonColors(b, FlowTuning.SecondaryColor, FlowTuning.SecondaryHover);
+        var t = b.GetComponentInChildren<Text>();
+        if (t != null) t.color = FlowTuning.SecondaryTextColor;
+        Place((RectTransform)b.transform, FlowTuning.SecondaryX, FlowTuning.SecondaryY, FlowTuning.SecondaryW, FlowTuning.SecondaryH);
+        return b;
+    }
+
+    // ---------- Enter = 주 버튼 ----------
+    void Update()
+    {
+        var kb = UnityEngine.InputSystem.Keyboard.current;
+        if (kb == null) return;
+        if (!kb.enterKey.wasPressedThisFrame && !kb.numpadEnterKey.wasPressedThisFrame) return;
+        var b = primaryButton;
+        if (b == null || !b.isActiveAndEnabled || !b.interactable) return;
+        if (EnterBelongsToInput()) return;
+        b.onClick.Invoke();
+    }
+
+    void LateUpdate()
+    {
+        composingLastFrame = activeInput != null && activeInput.isFocused && CurrentComposition().Length > 0;
+    }
+
+    // 입력칸이 포커스를 가진 동안:
+    //  - 여러 줄 과제(5, 10): Enter는 줄바꿈. 제출은 버튼(입력칸 밖을 누른 뒤의 Enter도 된다)
+    //  - 한 줄 과제(2, 3, 7, 12, 13): Enter가 제출. 단 한글 조합 중(이번 프레임 또는 직전 프레임)의 Enter는
+    //    조합 확정만 하고 제출하지 않는다
+    bool EnterBelongsToInput()
+    {
+        if (activeInput == null || !activeInput.isFocused) return false;
+        if (activeInputMultiLine) return true;
+        return composingLastFrame || CurrentComposition().Length > 0;
+    }
+
+    // 지금 입력칸의 조합 문자열. 입력칸이 그리는 것과 같은 곳(입력 모듈의 BaseInput)에서 읽고,
+    // 입력칸이 HangulInputGuard가 아니면 Input System의 조합 이벤트 값을 쓴다.
+    string CurrentComposition()
+    {
+        var g = activeInput as HangulInputGuard;
+        if (g != null) return g.Composition;
+        return imeComposition ?? "";
+    }
+
+    // ---------- 한글 IME ----------
+    // 입력칸을 켤 때 IME를 미리 켜고 후보 창 자리를 입력칸에 맞춘다. 입력칸이 없어지면 끈다.
+    // (legacy InputField는 BaseInput.imeCompositionMode = On만 하는데, 이 프로젝트는 Input System 전용이라
+    //  Input System 쪽 IME 켜기도 함께 부른다. 이것으로 첫 자모 겹침이 사라지는지는 에디터에서 쳐 봐야 안다.)
+    void SetIme(bool on, InputField field = null)
+    {
+        var kb = UnityEngine.InputSystem.Keyboard.current;
+        if (kb == null) return;
+        try
+        {
+            kb.SetIMEEnabled(on);
+            if (on && field != null)
+            {
+                var corners = new Vector3[4];
+                ((RectTransform)field.transform).GetWorldCorners(corners);
+                // Overlay 캔버스라 월드 좌표가 화면 픽셀(왼쪽 아래 기준). IME 좌표는 왼쪽 위 기준이다.
+                kb.SetIMECursorPosition(new Vector2(corners[1].x + 24f, Screen.height - corners[1].y + 60f));
+            }
+        }
+        catch (Exception e) { Debug.LogException(e); }
     }
 
     // 버튼 하나가 SubmitAction(task, id)를 부르게 한다.
@@ -336,7 +531,7 @@ public partial class GameFlow
         ph.verticalOverflow = VerticalWrapMode.Truncate;
         Inset(ph.rectTransform, 24f, 18f);
 
-        var input = rt.gameObject.AddComponent<InputField>();
+        var input = rt.gameObject.AddComponent<HangulInputGuard>(); // Mac 한글 첫 자모 겹침을 막는 InputField
         input.targetGraphic = img;
         input.textComponent = text;
         input.placeholder = ph;
