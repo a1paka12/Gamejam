@@ -85,6 +85,9 @@ public class GameFlow : MonoBehaviour
     static void Boot()
     {
         if (FindAnyObjectByType<GameFlow>() != null) return;
+        // 걸어 다니는 3D 씬에서는 심사 UI가 화면을 덮지 않게 자동 생성하지 않는다.
+        // 그런 씬에 심사를 붙일 때는 GameFlow 오브젝트를 씬에 직접 둔다.
+        if (FindAnyObjectByType<CharacterController>() != null) return;
         new GameObject("GameFlow").AddComponent<GameFlow>();
     }
 
