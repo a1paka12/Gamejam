@@ -50,8 +50,7 @@ public partial class GameFlow
         yield return new WaitForSeconds(1.0f);
 
         bool next = false;
-        var btn = MakeButton(screen, final ? Script.Restart : "계속", 30, () => next = true);
-        Place((RectTransform)btn.transform, 1800f - 280f, 900f, 280f, 76f);
+        MakePrimaryButton(screen, final ? Script.Restart : "계속", () => next = true);
         while (!next) yield return null;
     }
 
@@ -68,8 +67,7 @@ public partial class GameFlow
 
         yield return new WaitForSeconds(1.5f);
         bool next = false;
-        var btn = MakeButton(screen, "창구 앞으로", 30, () => next = true);
-        PlaceCenter((RectTransform)btn.transform, 960f, 780f, 300f, 76f);
+        MakePrimaryButton(screen, "창구 앞으로", () => next = true);
         while (!next) yield return null;
     }
 
@@ -167,9 +165,9 @@ public partial class GameFlow
             if (list.Count < 3) list.Add(new[] { a, b });
         }
 
-        // 1. 13번 "맞습니다"
-        if (ledger.Check == RecordCheck.Right && ledger.MisreadTask > 0)
-            Add(string.Format(Script.Sum_AcceptA, ledger.MisreadTask), Script.Sum_AcceptB);
+        // 1. 13번 기록을 그대로 둔 판. 근거 문장만 갈래별로 FlowTuning 문구로 바꾼다(성향 문장은 그대로).
+        string recordCheck = RecordCheckSummaryA();
+        if (recordCheck != null) Add(recordCheck, Script.Sum_AcceptB);
 
         // 2. 지운 글(과제 번호가 가장 뒤인 것)
         int[] textTasks = { 13, 12, 10, 7, 5, 3, 2 };
@@ -240,6 +238,27 @@ public partial class GameFlow
         if (blanks >= 3) Add(Script.Sum_BlanksA, Script.Sum_BlanksB);
 
         return list;
+    }
+
+    // 13번 기록 확인에서 읽은 기록이 장부에 남은 갈래의 근거 문장. 해당 없으면 null.
+    //  [맞습니다]        "{n}번 과제 기록을 {t}초 만에 맞다고 하셨습니다." (t 반올림, 1 미만이면 1)
+    //  [그대로 둡니다]   "{n}번 과제 기록을 고치려다 그대로 두셨습니다."
+    //  응답 없음         "{n}번 과제 기록을 고치지 않으셨습니다."
+    string RecordCheckSummaryA()
+    {
+        int n = ledger.MisreadTask;
+        if (n <= 0) return null;
+        switch (ledger.Check)
+        {
+            case RecordCheck.Right:
+            {
+                int t = Mathf.Max(1, Mathf.FloorToInt(Mathf.Max(0f, ledger.AcceptSeconds) + 0.5f));
+                return string.Format(FlowTuning.Sum_AcceptInSecA, n, t);
+            }
+            case RecordCheck.Kept: return string.Format(FlowTuning.Sum_KeptA, n);
+            case RecordCheck.Timeout: return string.Format(FlowTuning.Sum_NoResponseA, n);
+            default: return null;
+        }
     }
 
     // ---------- 반전 ----------

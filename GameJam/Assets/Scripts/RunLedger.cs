@@ -11,7 +11,9 @@ public enum DoorPick { None, A, B, Hatch }
 public enum NarrationPick { None, Left, Right }
 public enum HeinzClass { None, Steal, NotSteal }
 public enum AskClass { None, Self, Verdict, Rack, Other, Blank } // R1, R5, R2, R3, R4
-public enum RecordCheck { NotShown, Right, Wrong, Timeout }
+// 13번 기록 확인. Right = [맞습니다], Kept = [아닙니다] 뒤 [그대로 둡니다](받아들임으로 친다),
+// Wrong = 고침(특이점 1), Timeout = 응답 없음(받아들임과 따로 센다. 장부는 읽은 기록대로, 특이점 없음).
+public enum RecordCheck { NotShown, Right, Wrong, Timeout, Kept }
 
 public class TextLog
 {
@@ -79,6 +81,9 @@ public class RunLedger
     public string MisreadSentence;
     public bool MisreadFromPrediction;
     public RecordCheck Check;
+    // 받아들이는 데 걸린 초(Right, Kept만). 버튼이 뜬 때부터 마지막으로 누른 때까지. 없으면 -1
+    public float AcceptSeconds = -1f;
+    public bool AcceptedRecord => Check == RecordCheck.Right || Check == RecordCheck.Kept;
 
     // 14
     public int DeletedFile = -1; // Script.FileNames 번호

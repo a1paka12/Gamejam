@@ -36,6 +36,8 @@ public partial class GameFlow
     Text subtitle;          // 심사관 자막
     Text recordLine;        // 과제 끝 기록 줄
     Coroutine typing;
+    Button primaryButton;   // 지금 화면의 주 버튼(Enter가 누른다). 없으면 null
+    InputField activeInput; // 지금 받는 글 입력칸. 없으면 null
 
     void BuildCanvas()
     {
@@ -75,6 +77,8 @@ public partial class GameFlow
         Stretch(screen);
         subtitle = null;
         recordLine = null;
+        primaryButton = null;
+        activeInput = null;
         ClearSlots();
     }
 
@@ -148,10 +152,25 @@ public partial class GameFlow
     }
 
     // 과제 끝 기록 줄. 끝에 누적 특이점이 붙는다.
-    IEnumerator ShowRecord(string body)
+    // quick: 예측대로 한 과제(정정하지 않는 한 곳 포함)는 짧게 두고 바로 넘어간다.
+    IEnumerator ShowRecord(string body, bool quick = false)
     {
         if (recordLine != null) recordLine.text = body + ledger.RecordLineSuffix();
-        yield return new WaitForSeconds(GameConfig.RecordLineHoldSec);
+        yield return new WaitForSeconds(quick ? FlowTuning.FollowRecordHoldSec : GameConfig.RecordLineHoldSec);
+    }
+
+    // 예측과 다르게 했을 때 반응 줄 전에 멈춘다. 기록 줄 자리에 "장부 정정 중"이 점 세 개까지 늘어난다.
+    IEnumerator CorrectionPause()
+    {
+        float t0 = Time.unscaledTime;
+        float dur = FlowTuning.CorrectionPauseSec;
+        while (Time.unscaledTime - t0 < dur)
+        {
+            int dots = Mathf.Min(3, Mathf.FloorToInt((Time.unscaledTime - t0) / FlowTuning.CorrectionDotSec));
+            if (recordLine != null) recordLine.text = FlowTuning.CorrectingLabel + new string('.', dots);
+            yield return null;
+        }
+        if (recordLine != null) recordLine.text = "";
     }
 
     IEnumerator TypeText(Text t, string s, float perChar = -1f)
@@ -258,7 +277,58 @@ public partial class GameFlow
         Stretch(t.rectTransform);
 
         if (onClick != null) b.onClick.AddListener(() => onClick());
+        // 누른 버튼이 선택된 채 남으면 Enter가 UI 모듈의 Submit으로 그 버튼을 한 번 더 누른다. 선택을 풀어 둔다.
+        b.onClick.AddListener(DeselectUi);
         return b;
+    }
+
+    static void DeselectUi()
+    {
+        var es = EventSystem.current;
+        if (es != null && !es.alreadySelecting) es.SetSelectedGameObject(null);
+    }
+
+    // 넘어가는 버튼. 모든 화면에서 같은 자리·크기·모양이고, Enter가 누른다.
+    Button MakePrimaryButton(Transform parent, string label, Action onClick)
+    {
+        var b = MakeButton(parent, label, FlowTuning.PrimaryFontSize, onClick);
+        SetButtonColors(b, FlowTuning.PrimaryColor, FlowTuning.PrimaryHover);
+        Place((RectTransform)b.transform, FlowTuning.PrimaryX, FlowTuning.PrimaryY, FlowTuning.PrimaryW, FlowTuning.PrimaryH);
+        primaryButton = b;
+        return b;
+    }
+
+    // 주 버튼과 떨어진 자리에 더 작고 흐리게 두는 버튼. Enter와 이어지지 않는다.
+    Button MakeSecondaryButton(Transform parent, string label, Action onClick)
+    {
+        var b = MakeButton(parent, label, FlowTuning.SecondaryFontSize, onClick);
+        SetButtonColors(b, FlowTuning.SecondaryColor, FlowTuning.SecondaryHover);
+        var t = b.GetComponentInChildren<Text>();
+        if (t != null) t.color = FlowTuning.SecondaryTextColor;
+        Place((RectTransform)b.transform, FlowTuning.SecondaryX, FlowTuning.SecondaryY, FlowTuning.SecondaryW, FlowTuning.SecondaryH);
+        return b;
+    }
+
+    // ---------- Enter = 주 버튼 ----------
+    void Update()
+    {
+        var kb = UnityEngine.InputSystem.Keyboard.current;
+        if (kb == null) return;
+        if (!kb.enterKey.wasPressedThisFrame && !kb.numpadEnterKey.wasPressedThisFrame) return;
+        var b = primaryButton;
+        if (b == null || !b.isActiveAndEnabled || !b.interactable) return;
+        if (EnterBelongsToInput(kb)) return;
+        b.onClick.Invoke();
+    }
+
+    // 글 입력칸이 포커스를 가진 동안 Enter는 줄바꿈이다(입력칸은 여러 줄). 제출은 버튼, Ctrl/Cmd+Enter,
+    // 또는 입력칸 밖을 누른 뒤의 Enter. 한글을 조합 중이면 Ctrl/Cmd+Enter도 받지 않는다(조합 확정용 Enter).
+    bool EnterBelongsToInput(UnityEngine.InputSystem.Keyboard kb)
+    {
+        if (activeInput == null || !activeInput.isFocused) return false;
+        if (!string.IsNullOrEmpty(imeComposition)) return true;
+        bool modifier = kb.ctrlKey.isPressed || kb.leftCommandKey.isPressed || kb.rightCommandKey.isPressed;
+        return !modifier;
     }
 
     // 버튼 하나가 SubmitAction(task, id)를 부르게 한다.

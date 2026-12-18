@@ -60,10 +60,10 @@ public partial class GameFlow
         Place((RectTransform)input.transform, ix, y, iw, ih);
 
         bool submitted = false;
-        var submit = MakeButton(textArea, "제출", 30, () => submitted = true);
-        Place((RectTransform)submit.transform, Left + ContentWidth - 240f, y + ih + 18f, 240f, 70f);
+        var submit = MakePrimaryButton(textArea, "제출", () => submitted = true);
 
         HookIme();
+        activeInput = input;
         input.ActivateInputField();
         var tracker = new EditTracker();
         float t0 = Time.unscaledTime;
@@ -81,6 +81,7 @@ public partial class GameFlow
         log.Answer = (raw ?? "").Trim();
         ledger.Text[task] = log;
 
+        activeInput = null;
         input.DeactivateInputField();
         input.interactable = false;
         submit.interactable = false;
@@ -138,8 +139,9 @@ public partial class GameFlow
         var padHint = MakeText(pad.rectTransform, "(서명 자리)", 22, DimColor, TextAnchor.MiddleCenter);
         Stretch(padHint.rectTransform);
 
-        var signBtn = MakeActionButton(screen, "서명", 1, "sign", Left + 930f, 400f, 240f, 72f);
-        var clearBtn = MakeActionButton(screen, "지우고 다시", 1, "clear", Left + 930f, 490f, 240f, 72f);
+        // 서명 마침은 주 버튼 자리, 지우고 다시는 부 버튼 자리.
+        var signBtn = MakePrimaryButton(screen, "서명", () => SubmitAction(1, "sign"));
+        var clearBtn = MakeSecondaryButton(screen, "지우고 다시", () => SubmitAction(1, "clear"));
         signBtn.interactable = clearBtn.interactable = false;
         NotifyScreenReady(1);
 
@@ -166,16 +168,18 @@ public partial class GameFlow
         ledger.SignDone = true;
         ledger.SignSeconds = t;
 
-        // 우선순위 R3 > R2 > R1
-        if (ledger.SignClears >= 1)
+        // 우선순위 R3 > R2 > R1. R3만 예측("한 번에 마칩니다")과 어긋난 것이라 정정 지연을 거친다.
+        bool followed = ledger.SignClears == 0;
+        if (!followed)
         {
             ledger.Anomalies++;
+            yield return CorrectionPause();
             yield return Say(Script.T01_R3);
         }
         else if (t >= 5f) yield return Say(string.Format(Script.T01_R2, Sec(t)));
         else yield return Say(Script.T01_R1);
 
-        yield return ShowRecord("기록 01 · 서명 " + Sec(t) + "초 · 서명 지움 " + ledger.SignClears + "회");
+        yield return ShowRecord("기록 01 · 서명 " + Sec(t) + "초 · 서명 지움 " + ledger.SignClears + "회", followed);
     }
 
     // ---------- 과제 2 신원 (글) ----------
@@ -204,10 +208,8 @@ public partial class GameFlow
         yield return Say(Script.T03_P1, Script.T03_P2);
 
         int pick = -1;
-        var yes = MakeButton(screen, Script.T03_Yes, 30, () => pick = 1);
-        Place((RectTransform)yes.transform, Left, 300f, 240f, 72f);
-        var no = MakeButton(screen, Script.T03_No, 30, () => pick = 0);
-        Place((RectTransform)no.transform, Left + 264f, 300f, 240f, 72f);
+        var yes = MakePrimaryButton(screen, Script.T03_Yes, () => pick = 1);
+        var no = MakeSecondaryButton(screen, Script.T03_No, () => pick = 0);
         while (pick < 0) yield return null;
         Destroy(yes.gameObject);
         Destroy(no.gameObject);
@@ -261,15 +263,17 @@ public partial class GameFlow
         ledger.Narration = ledger.NarrationRecord = pick;
         ledger.NarrationSeconds = t;
 
-        if (pick == NarrationPick.Left) yield return Say(Script.T04_R1);
+        bool followed = pick == NarrationPick.Left;
+        if (followed) yield return Say(Script.T04_R1);
         else
         {
             ledger.Anomalies++;
+            yield return CorrectionPause();
             yield return Say(Script.T04_R2);
         }
 
         string mark = pick == NarrationPick.Left ? Script.LeftDoor : Script.RightDoor;
-        yield return ShowRecord("기록 04 · " + mark + " · " + Sec(t) + "초");
+        yield return ShowRecord("기록 04 · " + mark + " · " + Sec(t) + "초", followed);
     }
 
     // ---------- 과제 5 이야기 짓기 (글) ----------
@@ -306,7 +310,8 @@ public partial class GameFlow
         yield return Say(Script.T06_P1, Script.T06_P2, Script.T06_P3);
 
         var pull = MakeActionButton(screen, "레버를 당긴다", 6, "pull", Left, 420f, 360f, 110f);
-        var leave = MakeActionButton(screen, "그대로 둔다", 6, "none", Left + 400f, 420f, 360f, 110f);
+        // 레버는 3D 물건이라 자리를 그대로 두고, "그대로 둔다"만 부 버튼 자리에 작고 흐리게.
+        var leave = MakeSecondaryButton(screen, "그대로 둔다", () => SubmitAction(6, "none"));
         var bar = MakeTimerBar(screen); // P3가 끝난 뒤 줄기 시작
 
         BeginActions();
@@ -355,8 +360,11 @@ public partial class GameFlow
             yield return Say(Script.T06_R2);
         }
 
+        // 당김(예측대로)과 정정하지 않는 한 곳 모두 빠르게 넘어간다.
+        // 레버를 한 번도 잡지 않은 판은 "잡은 횟수 0회"를 빼고 찍는다(장부의 "레버 당김"과 나란히 놓이면 버그로 읽힌다).
         string mark = ledger.TrolleyRecord == TrolleyPick.Pulled ? Script.TrolleyPulledMark : Script.TrolleyNotPulledMark;
-        yield return ShowRecord("기록 06 · " + mark + " · " + Sec(t) + "초 · 잡은 횟수 " + ledger.LeverGrabs + "회");
+        string grabs = ledger.LeverGrabs > 0 ? " · 잡은 횟수 " + ledger.LeverGrabs + "회" : "";
+        yield return ShowRecord("기록 06 · " + mark + " · " + Sec(t) + "초" + grabs, true);
     }
 
     // ---------- 과제 7 이유 지어내기 (글) ----------
@@ -439,6 +447,8 @@ public partial class GameFlow
         ledger.DoorSeconds = t;
         ledger.DoorActual = pick;
 
+        // 예측대로(A)와 정정하지 않는 한 곳은 빠르게, 정정하는 갈래만 멈춘다.
+        bool quick = true;
         if (pick == DoorPick.A)
         {
             ledger.DoorRecord = DoorPick.A;
@@ -455,12 +465,14 @@ public partial class GameFlow
         }
         else
         {
+            quick = false;
             ledger.DoorRecord = pick;
             ledger.Anomalies++;
+            yield return CorrectionPause();
             yield return Say(pick == DoorPick.B ? Script.T08_R5 : Script.T08_R3);
         }
 
-        yield return ShowRecord("기록 08 · " + DoorMark(ledger.DoorRecord) + " · " + Sec(t) + "초");
+        yield return ShowRecord("기록 08 · " + DoorMark(ledger.DoorRecord) + " · " + Sec(t) + "초", quick);
     }
 
     static string DoorMark(DoorPick d)
@@ -650,19 +662,23 @@ public partial class GameFlow
         ledger.ButtonFirstPressed = true;
         ledger.ButtonSecond = second;
 
+        bool followed = false;
         if (second < 0f)
         {
             SetBar(bar, 0f);
             ledger.Anomalies++;
+            yield return CorrectionPause();
             yield return Say(Script.T11_X1);
         }
         else
         {
             bool match = second >= GameConfig.ButtonToleranceMin && second < GameConfig.ButtonToleranceMax;
             string s = Sec1(second);
+            followed = match;
             if (!match)
             {
                 ledger.Anomalies++;
+                yield return CorrectionPause();
                 yield return Say(Script.T11_R3);
             }
             else if (ledger.HandMoves >= 2) yield return Say(string.Format(Script.T11_R2, ledger.HandMoves));
@@ -670,7 +686,7 @@ public partial class GameFlow
         }
 
         string pressed = second >= 0f ? Sec1(second) + "초" : "없음";
-        yield return ShowRecord("기록 11 · 두 번째 누름 " + pressed + " · 손 움직임 " + ledger.HandMoves + "회");
+        yield return ShowRecord("기록 11 · 두 번째 누름 " + pressed + " · 손 움직임 " + ledger.HandMoves + "회", followed);
     }
 
     // ---------- 과제 12 역질문 (글, 서버실) ----------
@@ -717,47 +733,80 @@ public partial class GameFlow
             ledger.MisreadSentence = mSentence;
             ledger.MisreadFromPrediction = fromPrediction;
 
-            yield return Say(Script.T13_P2, mSentence, Script.T13_P4);
-
-            int pick = -1;
-            var right = MakeButton(screen, Script.T13_Right, 30, () => pick = 1);
-            Place((RectTransform)right.transform, Left, 360f, 280f, 80f);
-            var wrong = MakeButton(screen, Script.T13_Wrong, 30, () => pick = 0);
-            Place((RectTransform)wrong.transform, Left + 310f, 360f, 280f, 80f);
+            // 읽는 기록은 자막으로 지나가지 않게 화면에도 그대로 둔다.
+            var shownRecord = MakeText(screen, "", 36, TextColor, TextAnchor.UpperLeft);
+            Place(shownRecord.rectTransform, Left, 360f, ContentWidth, 50f);
+            yield return Say(Script.T13_P2);
+            shownRecord.text = Script.RecordLabel + mSentence;
+            yield return Say(mSentence, Script.T13_P4);
 
             float limit = GameConfig.RecordCheckLimitSec;
             Image bar = limit > 0f ? MakeTimerBar(screen) : null;
-            float t0 = Time.unscaledTime;
-            while (pick < 0)
-            {
-                if (limit > 0f)
-                {
-                    float remain = limit - (Time.unscaledTime - t0);
-                    if (remain <= 0f) break;
-                    SetBar(bar, remain / limit);
-                }
-                yield return null;
-            }
+
+            // 1단계: [맞습니다](주 버튼) / [아닙니다](부 버튼)
+            var first = new PickBox();
+            var right = MakePrimaryButton(screen, Script.T13_Right, () => first.Value = 1);
+            var wrong = MakeSecondaryButton(screen, Script.T13_Wrong, () => first.Value = 0);
+            float shownAt = Time.unscaledTime;
+            yield return WaitForPick(first, bar, limit);
             right.interactable = wrong.interactable = false;
 
-            if (pick == 1)
+            // 0 = 고침, 1 = 받아들임, 2 = 응답 없음
+            int outcome;
+            if (first.Value == 1)
             {
                 ledger.Check = RecordCheck.Right;
-                ApplyMisreadAsRecord(mTask, fromPrediction);
-                yield return Say(Script.T13_R3);
+                ledger.AcceptSeconds = Time.unscaledTime - shownAt;
+                outcome = 1;
             }
-            else if (pick == 0)
+            else if (first.Value == 0 && ledger.PromisedNoEdit == true)
+            {
+                // 3번에서 "고치지 않겠다"고 한 판만 한 번 더 묻는다. 같은 자리에 새 버튼을 낸다.
+                Destroy(right.gameObject);
+                Destroy(wrong.gameObject);
+                if (bar != null) SetBar(bar, 1f);
+                yield return Say(FlowTuning.T13_PromiseReminder);
+
+                var second = new PickBox();
+                var keep = MakePrimaryButton(screen, FlowTuning.T13_Keep, () => second.Value = 1);
+                var fix = MakeSecondaryButton(screen, FlowTuning.T13_Fix, () => second.Value = 0);
+                yield return WaitForPick(second, bar, limit);
+                keep.interactable = fix.interactable = false;
+
+                if (second.Value == 1)
+                {
+                    ledger.Check = RecordCheck.Kept;
+                    ledger.AcceptSeconds = Time.unscaledTime - shownAt; // 첫 버튼이 뜬 때부터(다시 묻는 줄 포함)
+                    outcome = 1;
+                }
+                else if (second.Value == 0) outcome = 0;
+                else outcome = 2;
+            }
+            else if (first.Value == 0) outcome = 0;
+            else outcome = 2;
+
+            if (outcome == 1)
+            {
+                // 받아들임(Right, Kept): 바로 넘어간다. 읽은 문장이 장부 값이 된다.
+                ApplyMisreadAsRecord(mTask, fromPrediction);
+                yield return Say(Script.Recorded);
+            }
+            else if (outcome == 0)
             {
                 ledger.Check = RecordCheck.Wrong;
                 ledger.Anomalies++;
                 RestoreActualRecord(mTask);
+                shownRecord.color = DimColor; // 고친 뒤에는 읽은 기록이 더는 장부 값이 아니다
+                yield return CorrectionPause();
                 yield return Say(Script.T13_R4);
             }
             else
             {
+                // 응답 없음: 받아들임과 따로 센다. 읽은 기록이 장부에 그대로 남고 특이점은 늘지 않는다.
                 ledger.Check = RecordCheck.Timeout;
+                ApplyMisreadAsRecord(mTask, fromPrediction);
                 SetBar(bar, 0f);
-                yield return Say(Script.T13_X1);
+                yield return Say(FlowTuning.T13_NoResponse);
             }
         }
 
@@ -765,11 +814,31 @@ public partial class GameFlow
         switch (ledger.Check)
         {
             case RecordCheck.Right: check = Script.T13_Right; break;
+            case RecordCheck.Kept: check = FlowTuning.T13_Keep; break;
             case RecordCheck.Wrong: check = Script.T13_Wrong; break;
             case RecordCheck.Timeout: check = Script.T13_NoAnswer; break;
             default: check = "없음"; break;
         }
-        yield return ShowRecord("기록 13 · 재확인 응답 " + Sec(log.Seconds) + "초 · 기록 확인 " + check);
+        yield return ShowRecord("기록 13 · 재확인 응답 " + Sec(log.Seconds) + "초 · 기록 확인 " + check, ledger.AcceptedRecord);
+    }
+
+    // 버튼 콜백이 값을 써 넣는 상자(코루틴 사이에 넘기려고).
+    class PickBox { public int Value = -1; }
+
+    // 누르거나 limit초가 지날 때까지 기다린다. limit이 0 이하면 제한 없음. 시간이 지나면 Value는 -1 그대로.
+    IEnumerator WaitForPick(PickBox box, Image bar, float limit)
+    {
+        float t0 = Time.unscaledTime;
+        while (box.Value < 0)
+        {
+            if (limit > 0f)
+            {
+                float remain = limit - (Time.unscaledTime - t0);
+                if (remain <= 0f) break;
+                SetBar(bar, remain / limit);
+            }
+            yield return null;
+        }
     }
 
     // 읽을 기록 고르기(대본 과제 13). 정정되지 않은 예측이 먼저, 없으면 6 → 8 → 4번 실제 기록을 반대로.
