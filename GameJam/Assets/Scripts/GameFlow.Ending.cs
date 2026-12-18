@@ -212,9 +212,8 @@ public partial class GameFlow
         if (cards != null && ledger.RapidPairHit >= 0 && ledger.RapidPairHit < cards.Length)
             Add(string.Format(Script.Sum_PairA, TextUtil.CardQuote(cards[ledger.RapidPairHit].Text)), Script.Sum_PairB);
 
-        // 5. 4번 다른 문 + 8번 A나 B
-        if (ledger.NarrationRecord == NarrationPick.Right &&
-            (ledger.DoorRecord == DoorPick.A || ledger.DoorRecord == DoorPick.B))
+        // 5. 4번 다른 문 + 8번 지정된 문. 문장이 "8번에서는 지정된 문을"이라 장부의 문 기록이 A일 때만.
+        if (ledger.NarrationRecord == NarrationPick.Right && ledger.DoorRecord == DoorPick.A)
             Add(Script.Sum_DoorsA, Script.Sum_DoorsB);
 
         // 6. 8번 해치
@@ -243,7 +242,7 @@ public partial class GameFlow
     // 13번 기록 확인에서 읽은 기록이 장부에 남은 갈래의 근거 문장. 해당 없으면 null.
     //  [맞습니다]        "{n}번 과제 기록을 {t}초 만에 맞다고 하셨습니다." (t 반올림, 1 미만이면 1)
     //  [그대로 둡니다]   "{n}번 과제 기록을 고치려다 그대로 두셨습니다."
-    //  응답 없음         "{n}번 과제 기록을 고치지 않으셨습니다."
+    //  응답 없음         "{n}번 과제 기록을 고치지 않으셨습니다." (정정하지 않은 예측을 읽은 경우만)
     string RecordCheckSummaryA()
     {
         int n = ledger.MisreadTask;
@@ -256,7 +255,9 @@ public partial class GameFlow
                 return string.Format(FlowTuning.Sum_AcceptInSecA, n, t);
             }
             case RecordCheck.Kept: return string.Format(FlowTuning.Sum_KeptA, n);
-            case RecordCheck.Timeout: return string.Format(FlowTuning.Sum_NoResponseA, n);
+            // 응답 없음은 정정하지 않은 예측을 읽은 경우만(장부에 틀린 기록이 남는 경우). 옛 방식은 장부가 그대로라 항목이 없다.
+            case RecordCheck.Timeout:
+                return ledger.MisreadFromPrediction ? string.Format(FlowTuning.Sum_NoResponseA, n) : null;
             default: return null;
         }
     }

@@ -5,14 +5,27 @@ using UnityEditor;
 #endif
 
 /// <summary>
-/// 벽 아래쪽에 붙이는 환기구 해치. 모델 파일 없이 기본 도형으로 만들어진다.
+/// 벽 아래쪽에 붙이는 환기구 해치. ModelPrefab(Assets/Models/VentHatch.fbx)이 있으면 그 모델을 쓰고,
+/// 없으면 기본 도형으로 만들어진다.
 /// 오브젝트의 앞쪽(+Z)이 벽 바깥을 향하게 놓는다. 덮개는 위쪽 경첩을 축으로 젖혀진다.
 /// 과제 8의 "다른 길"로 쓰도록 Clickable(ActionId = hatch)이 함께 붙는다.
 /// </summary>
 [DisallowMultipleComponent]
 public class VentHatch : MonoBehaviour
 {
-    [Header("크기 (미터)")]
+    [Header("모델 (비우면 상자 도형으로 만든다)")]
+    [Tooltip("Assets/Models/VentHatch.fbx. 안에 이름이 Lid 인 오브젝트(원점 = 위쪽 경첩 축)가 있어야 한다.")]
+    public GameObject ModelPrefab;
+
+    [Header("재질 (비우면 아래 색으로 만든다)")]
+    [Tooltip("모델의 Hatch_Frame 슬롯과 상자 도형의 테두리·덮개 틀")]
+    public Material FrameMaterial;
+    [Tooltip("모델의 Hatch_Slat 슬롯과 상자 도형의 살·나사")]
+    public Material SlatMaterial;
+    [Tooltip("모델의 Hatch_Inside 슬롯과 상자 도형의 안쪽 면")]
+    public Material InsideMaterial;
+
+    [Header("크기 (미터) - 상자 도형과 클릭 영역에 쓴다")]
     public float Width = 0.9f;
     public float Height = 0.6f;
     public float Depth = 0.05f;
@@ -34,13 +47,35 @@ public class VentHatch : MonoBehaviour
     /// <summary>덮개가 다 열렸는가.</summary>
     public bool IsOpen { get; private set; }
 
+    const string ModelChildName = "Model";
+
     Transform _hinge;
+    Quaternion _rest = Quaternion.identity; // 덮개가 완전히 닫혔을 때의 회전
     Coroutine _swing;
 
     void Awake()
     {
-        _hinge = transform.Find("Hinge");
-        if (_hinge == null) Build();
+        _hinge = transform.Find("Hinge"); // 상자 도형
+        if (_hinge != null)
+        {
+            _rest = Quaternion.identity;
+            return;
+        }
+        Transform model = transform.Find(ModelChildName);
+        if (model != null) _hinge = FindDeep(model, "Lid");
+        if (_hinge != null) _rest = ModelLidRest();
+        else Build();
+    }
+
+    Quaternion LidRotation(float angle)
+    {
+        return _rest * Quaternion.Euler(-angle, 0f, 0f);
+    }
+
+    Quaternion ModelLidRest()
+    {
+        Transform src = ModelPrefab != null ? FindDeep(ModelPrefab.transform, "Lid") : null;
+        return src != null ? src.localRotation : Quaternion.identity;
     }
 
     void OnEnable() { Clickable.Clicked += OnClicked; }
@@ -65,7 +100,7 @@ public class VentHatch : MonoBehaviour
     {
         if (_swing != null) StopCoroutine(_swing);
         IsOpen = false;
-        if (_hinge != null) _hinge.localRotation = Quaternion.Euler(-AjarAngle, 0f, 0f);
+        if (_hinge != null) _hinge.localRotation = LidRotation(AjarAngle);
     }
 
     IEnumerator Swing(float target)
@@ -78,10 +113,10 @@ public class VentHatch : MonoBehaviour
             t += Time.deltaTime;
             float k = Mathf.Clamp01(t / dur);
             k = 1f - (1f - k) * (1f - k); // 끝에서 느려진다
-            _hinge.localRotation = Quaternion.Euler(-Mathf.Lerp(from, target, k), 0f, 0f);
+            _hinge.localRotation = LidRotation(Mathf.Lerp(from, target, k));
             yield return null;
         }
-        _hinge.localRotation = Quaternion.Euler(-target, 0f, 0f);
+        _hinge.localRotation = LidRotation(target);
         _swing = null;
     }
 
@@ -97,10 +132,83 @@ public class VentHatch : MonoBehaviour
         float rim = 0.05f;   // 벽에 고정된 테두리 굵기
         float bar = 0.03f;   // 덮개 틀 굵기
 
-        Material frameMat = MakeMat(FrameColor, 0.65f, 0.35f, Color.black);
-        Material slatMat = MakeMat(SlatColor, 0.7f, 0.4f, Color.black);
-        Material holeMat = MakeMat(new Color(0.02f, 0.03f, 0.03f), 0f, 0.1f, GlowColor * 0.15f);
+        Material frameMat = FrameMaterial != null ? FrameMaterial : MakeMat(FrameColor, 0.65f, 0.35f, Color.black);
+        Material slatMat = SlatMaterial != null ? SlatMaterial : MakeMat(SlatColor, 0.7f, 0.4f, Color.black);
+        Material holeMat = InsideMaterial != null ? InsideMaterial : MakeMat(new Color(0.02f, 0.03f, 0.03f), 0f, 0.1f, GlowColor * 0.15f);
 
+        if (!BuildFromModel(frameMat, slatMat, holeMat))
+            BuildBoxes(w, h, d, rim, bar, frameMat, slatMat, holeMat);
+
+        // 틈으로 새는 빛
+        if (GlowIntensity > 0f)
+        {
+            Transform g = Empty("Glow", transform, new Vector3(0f, -h * 0.25f, 0.06f));
+            Light l = g.gameObject.AddComponent<Light>();
+            l.type = LightType.Point;
+            l.color = GlowColor;
+            l.intensity = GlowIntensity;
+            l.range = Mathf.Max(w, h) * 1.6f;
+            l.shadows = LightShadows.None;
+        }
+
+        // 클릭 영역
+        BoxCollider col = GetComponent<BoxCollider>();
+        if (col == null) col = gameObject.AddComponent<BoxCollider>();
+        col.center = new Vector3(0f, 0f, d / 2f);
+        col.size = new Vector3(w + rim * 2f, h + rim * 2f, d + 0.06f);
+
+        Clickable click = GetComponent<Clickable>();
+        if (click == null)
+        {
+            click = gameObject.AddComponent<Clickable>();
+            click.ActionId = "hatch";
+            click.TaskNumber = 8;
+        }
+        IsOpen = false;
+    }
+
+    /// <summary>
+    /// ModelPrefab 을 자식으로 놓고 Lid 를 경첩으로 쓴다. 모델이 없거나 Lid 가 없으면 false.
+    /// 모델 축: 원점 = 구멍 중심의 벽면, 앞 = +Z, Lid 원점 = 위쪽 경첩 축(0, 0.316, 0.042).
+    /// </summary>
+    bool BuildFromModel(Material frameMat, Material slatMat, Material holeMat)
+    {
+        if (ModelPrefab == null) return false;
+        GameObject model = Instantiate(ModelPrefab, transform, false);
+        model.name = ModelChildName;
+        model.transform.localPosition = Vector3.zero;
+        model.transform.localRotation = Quaternion.identity;
+        model.transform.localScale = Vector3.one;
+
+        Transform lid = FindDeep(model.transform, "Lid");
+        if (lid == null)
+        {
+            Kill(model);
+            return false;
+        }
+
+        // 재질 슬롯 이름으로 갈라 입힌다
+        foreach (Renderer r in model.GetComponentsInChildren<Renderer>(true))
+        {
+            Material[] mats = r.sharedMaterials;
+            for (int i = 0; i < mats.Length; i++)
+            {
+                string n = mats[i] != null ? mats[i].name : "";
+                if (n.Contains("Hatch_Inside")) mats[i] = holeMat;
+                else if (n.Contains("Hatch_Slat")) mats[i] = slatMat;
+                else mats[i] = frameMat;
+            }
+            r.sharedMaterials = mats;
+        }
+
+        _hinge = lid;
+        _rest = ModelLidRest();
+        _hinge.localRotation = LidRotation(AjarAngle);
+        return true;
+    }
+
+    void BuildBoxes(float w, float h, float d, float rim, float bar, Material frameMat, Material slatMat, Material holeMat)
+    {
         // 안쪽 어두운 면
         Box("Hole", transform, new Vector3(0f, 0f, -0.004f), new Vector3(w, h, 0.008f), holeMat);
 
@@ -136,34 +244,20 @@ public class VentHatch : MonoBehaviour
             GameObject s = Box("Slat" + i, lid, new Vector3(0f, y, 0f), new Vector3(w - bar * 2f, step * 0.62f, 0.008f), slatMat);
             s.transform.localRotation = Quaternion.Euler(38f, 0f, 0f);
         }
-        _hinge.localRotation = Quaternion.Euler(-AjarAngle, 0f, 0f);
+        _rest = Quaternion.identity;
+        _hinge.localRotation = LidRotation(AjarAngle);
+    }
 
-        // 틈으로 새는 빛
-        if (GlowIntensity > 0f)
+    static Transform FindDeep(Transform root, string name)
+    {
+        if (root == null) return null;
+        if (root.name == name) return root;
+        for (int i = 0; i < root.childCount; i++)
         {
-            Transform g = Empty("Glow", transform, new Vector3(0f, -h * 0.25f, 0.06f));
-            Light l = g.gameObject.AddComponent<Light>();
-            l.type = LightType.Point;
-            l.color = GlowColor;
-            l.intensity = GlowIntensity;
-            l.range = Mathf.Max(w, h) * 1.6f;
-            l.shadows = LightShadows.None;
+            Transform t = FindDeep(root.GetChild(i), name);
+            if (t != null) return t;
         }
-
-        // 클릭 영역
-        BoxCollider col = GetComponent<BoxCollider>();
-        if (col == null) col = gameObject.AddComponent<BoxCollider>();
-        col.center = new Vector3(0f, 0f, d / 2f);
-        col.size = new Vector3(w + rim * 2f, h + rim * 2f, d + 0.06f);
-
-        Clickable click = GetComponent<Clickable>();
-        if (click == null)
-        {
-            click = gameObject.AddComponent<Clickable>();
-            click.ActionId = "hatch";
-            click.TaskNumber = 8;
-        }
-        IsOpen = false;
+        return null;
     }
 
     static Transform Empty(string name, Transform parent, Vector3 localPos)
@@ -219,7 +313,9 @@ public class VentHatch : MonoBehaviour
         GameObjectUtility.SetParentAndAlign(go, cmd.context as GameObject);
         SceneView sv = SceneView.lastActiveSceneView;
         if (sv != null && cmd.context == null) go.transform.position = sv.pivot;
-        go.AddComponent<VentHatch>().Build();
+        VentHatch hatch = go.AddComponent<VentHatch>();
+        hatch.ModelPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Models/VentHatch.fbx");
+        hatch.Build();
         Undo.RegisterCreatedObjectUndo(go, "환기구 해치 만들기");
         Selection.activeGameObject = go;
     }

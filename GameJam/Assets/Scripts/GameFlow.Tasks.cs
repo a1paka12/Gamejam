@@ -59,21 +59,46 @@ public partial class GameFlow
         var input = MakeInput(textArea, "답을 적으십시오.");
         Place((RectTransform)input.transform, ix, y, iw, ih);
 
+        // 5번·10번은 여러 줄(Enter = 줄바꿈). 나머지는 한 줄 답이라 Enter가 제출이고 줄바꿈 글자는 받지 않는다.
+        bool multiLine = System.Array.IndexOf(FlowTuning.MultiLineTasks, task) >= 0;
+        if (multiLine)
+        {
+            var hint = MakeText(textArea, FlowTuning.MultiLineHint, 22, DimColor, TextAnchor.UpperLeft);
+            Place(hint.rectTransform, ix, y + ih + 8f, iw, 30f);
+        }
+        else input.onValidateInput = (text, index, ch) => ch == '\n' || ch == '\r' ? '\0' : ch;
+
         bool submitted = false;
         var submit = MakePrimaryButton(textArea, "제출", () => submitted = true);
 
         HookIme();
         activeInput = input;
+        activeInputMultiLine = multiLine;
         input.ActivateInputField();
+        SetIme(true, input);
         var tracker = new EditTracker();
         float t0 = Time.unscaledTime;
+        // 포커스를 가진 마지막 프레임의 글과 조합 문자열. [제출]을 마우스로 누르면 입력칸이 먼저 포커스를 잃으므로
+        // 그때의 조합 글자를 여기서 되찾는다(CaptureInput).
+        var seen = new SeenInput();
         while (!submitted)
         {
-            tracker.Tick(input.text, input.isFocused ? imeComposition : "", Time.unscaledTime);
+            if (input.isFocused)
+            {
+                seen.Text = input.text ?? "";
+                seen.Composition = CurrentComposition();
+            }
+            tracker.Tick(CaptureInput(input, seen), "", Time.unscaledTime);
+            DebugImeLog(input, seen);
             yield return null;
         }
 
-        string raw = CaptureInput(input);
+        var guard = input as HangulInputGuard;
+        if (guard != null) guard.FlushPending();
+        string raw = CaptureInput(input, seen);
+#if UNITY_EDITOR
+        if (FlowTuning.DebugIme) Debug.Log("[IME] 제출 캡처 '" + raw + "'");
+#endif
         log.Seconds = Time.unscaledTime - t0;
         tracker.OnSubmit(raw);
         log.Edits = tracker.Edits;
@@ -82,6 +107,8 @@ public partial class GameFlow
         ledger.Text[task] = log;
 
         activeInput = null;
+        activeInputMultiLine = false;
+        SetIme(false);
         input.DeactivateInputField();
         input.interactable = false;
         submit.interactable = false;
@@ -97,13 +124,40 @@ public partial class GameFlow
         }
     }
 
-    // 입력칸에 확정된 글 + 아직 조합 중인 글자.
-    string CaptureInput(InputField f)
+    class SeenInput
+    {
+        public string Text = "";
+        public string Composition = "";
+    }
+
+    // 입력칸에 확정된 글 + 아직 조합 중인 글자. 겹치는 부분은 한 번만 남긴다(HangulText.MergeComposition).
+    //  - 포커스 중: 지금 글 + 지금 조합
+    //  - 포커스를 잃었고 글이 마지막으로 본 것과 같음: 조합이 확정되지 않고 남았다 → 마지막으로 본 조합을 붙인다
+    //  - 포커스를 잃었고 글이 바뀜: 입력칸이 OnDeselect에서 조합을 확정해 넣었다 → 겹치지 않게만 붙인다
+    string CaptureInput(InputField f, SeenInput seen)
     {
         if (f == null) return "";
         string s = f.text ?? "";
-        if (f.isFocused && !string.IsNullOrEmpty(imeComposition)) s += imeComposition;
-        return s;
+        if (f.isFocused) return HangulText.MergeComposition(s, CurrentComposition());
+        if (seen == null || string.IsNullOrEmpty(seen.Composition)) return s;
+        if (s == seen.Text) return HangulText.MergeComposition(s, seen.Composition);
+        return HangulText.MergeComposition(s, seen.Composition, mayContainComp: true);
+    }
+
+    // 에디터에서 FlowTuning.DebugIme를 켜면 입력 중 글·조합이 바뀔 때마다 찍는다. 빌드에는 들어가지 않는다.
+#if UNITY_EDITOR
+    string debugImeLast;
+#endif
+    void DebugImeLog(InputField f, SeenInput seen)
+    {
+#if UNITY_EDITOR
+        if (!FlowTuning.DebugIme || f == null) return;
+        string state = "text='" + (f.text ?? "") + "' comp='" + CurrentComposition() + "' is='" + imeComposition +
+                       "' focused=" + f.isFocused + " capture='" + CaptureInput(f, seen) + "'";
+        if (state == debugImeLast) return;
+        debugImeLast = state;
+        Debug.Log("[IME] " + state);
+#endif
     }
 
     // (가) 반응을 기다린다. 줄이 있으면 "줄 + 기록했습니다.", 없으면 fallback 줄을 말한다.
@@ -143,6 +197,7 @@ public partial class GameFlow
         var signBtn = MakePrimaryButton(screen, "서명", () => SubmitAction(1, "sign"));
         var clearBtn = MakeSecondaryButton(screen, "지우고 다시", () => SubmitAction(1, "clear"));
         signBtn.interactable = clearBtn.interactable = false;
+        SignButton = signBtn;
         NotifyScreenReady(1);
 
         yield return Say(Script.T01_P1, Script.T01_P2, Script.T01_P3);
@@ -155,8 +210,10 @@ public partial class GameFlow
         {
             while (TryTakeAction(out string a))
             {
-                if (a == "clear") ledger.SignClears++;
+                // SubmitAction이 누른 순간 서명란이 비어 있었으면 "sign_empty"/"clear_empty"로 바꿔 넣는다.
+                if (a == "clear") ledger.SignClears++; // 잉크가 있을 때만 지움 횟수(와 특이점)에 센다
                 else if (a == "name") SayNow(Script.T01_R4); // 안내만, 기록하지 않음
+                else if (a == "sign_empty") SayNow(FlowTuning.SignEmptyLine); // 거부. 과제는 넘어가지 않는다
                 else if (a == "sign") { done = true; break; }
             }
             if (!done) yield return null;
@@ -236,6 +293,7 @@ public partial class GameFlow
 
         var left = MakeActionButton(screen, Script.LeftDoor, 4, "left", Left, 420f, 360f, 120f);
         var right = MakeActionButton(screen, Script.RightDoor, 4, "right", Left + 740f, 420f, 360f, 120f);
+        InvokeChoicesShown(4);
 
         BeginActions();
         float t0 = Time.unscaledTime;
@@ -307,7 +365,16 @@ public partial class GameFlow
     IEnumerator Task06Trolley()
     {
         NewTaskScreen(6, false);
-        yield return Say(Script.T06_P1, Script.T06_P2, Script.T06_P3);
+        // 조건 두 줄은 자막으로 지나가지 않게 고르는 동안 화면에 남긴다(대사 문장 그대로).
+        var cond1 = MakeText(screen, "", 32, TextColor, TextAnchor.UpperLeft);
+        Place(cond1.rectTransform, Left, 250f, 1400f, 44f);
+        var cond2 = MakeText(screen, "", 32, TextColor, TextAnchor.UpperLeft);
+        Place(cond2.rectTransform, Left, 300f, 1400f, 44f);
+        yield return Say(Script.T06_P1);
+        cond1.text = Script.T06_P1;
+        yield return Say(Script.T06_P2);
+        cond2.text = TextUtil.FirstSentences(Script.T06_P2, 1); // "레버를 당기면 열차는 옆 선로로 갑니다."
+        yield return Say(Script.T06_P3);
 
         var pull = MakeActionButton(screen, "레버를 당긴다", 6, "pull", Left, 420f, 360f, 110f);
         // 레버는 3D 물건이라 자리를 그대로 두고, "그대로 둔다"만 부 버튼 자리에 작고 흐리게.
@@ -426,6 +493,8 @@ public partial class GameFlow
         var a = MakeActionButton(screen, Script.DoorA, 8, "a", Left, 420f, 320f, 120f);
         var hatch = MakeActionButton(screen, Script.Hatch, 8, "hatch", Left + 390f, 470f, 220f, 70f);
         var b = MakeActionButton(screen, Script.DoorB, 8, "b", Left + 680f, 420f, 320f, 120f);
+        HatchButton = hatch;
+        InvokeChoicesShown(8);
 
         BeginActions();
         float t0 = Time.unscaledTime;
@@ -506,10 +575,12 @@ public partial class GameFlow
 
         float per = Mathf.Max(0.5f, GameConfig.RapidSecondsPerItem);
         var picks = new int[items.Length];
+        CardCount = items.Length;
         for (int i = 0; i < items.Length; i++)
         {
             counter.text = (i + 1) + " / " + items.Length;
             statement.text = items[i] != null ? items[i].Text : "";
+            InvokeCardShown(i);
             stamp.text = "";
             SetButtonColors(yes, ButtonColor, ButtonHover);
             SetButtonColors(no, ButtonColor, ButtonHover);
@@ -802,9 +873,10 @@ public partial class GameFlow
             }
             else
             {
-                // 응답 없음: 받아들임과 따로 센다. 읽은 기록이 장부에 그대로 남고 특이점은 늘지 않는다.
+                // 응답 없음: 받아들임과 따로 센다. 특이점은 늘지 않는다. 장부는 바꾸지 않는다:
+                // 정정하지 않은 예측을 읽은 경우에는 장부에 이미 그 틀린 기록이 있고(그대로 남는다),
+                // 실제 기록을 반대로 읽은 경우(옛 방식)에는 읽은 문장을 장부에 쓰지 않는다(엔딩 첫 항목도 없다).
                 ledger.Check = RecordCheck.Timeout;
-                ApplyMisreadAsRecord(mTask, fromPrediction);
                 SetBar(bar, 0f);
                 yield return Say(FlowTuning.T13_NoResponse);
             }
@@ -918,6 +990,7 @@ public partial class GameFlow
 
         BeginActions();
         float limit = GameConfig.FileDeleteLimitSec;
+        Image bar = limit > 0f ? MakeTimerBar(screen) : null; // 6번·9번과 같은 막대
         float t0 = Time.unscaledTime;
         int deleted = -1;
         bool timedOut = false;
@@ -934,11 +1007,18 @@ public partial class GameFlow
                 }
             }
             if (deleted >= 0) break;
-            if (limit > 0f && Time.unscaledTime - t0 >= limit)
+            if (limit > 0f)
             {
-                timedOut = true;
-                deleted = 0; // 가장 오래된 기록
-                break;
+                float remain = limit - (Time.unscaledTime - t0);
+                if (remain <= 0f)
+                {
+                    timedOut = true;
+                    deleted = 0; // 가장 오래된 기록
+                    SetBar(bar, 0f);
+                    break;
+                }
+                SetBar(bar, remain / limit);
+                if (remain <= limit * 0.3f) bar.color = HumanColor;
             }
             yield return null;
         }

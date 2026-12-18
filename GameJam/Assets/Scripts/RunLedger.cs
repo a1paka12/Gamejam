@@ -22,6 +22,8 @@ public class TextLog
     public int Edits;            // 전부 비운 뒤 다시 쓴 횟수
     public float Seconds;        // 입력칸이 뜬 때부터 제출까지
     public string Prediction = ""; // 화면에 나온 예측 문장
+    // 5·7·10번 반응 LLM이 usable=false를 돌려준(또는 0-2절 거르기에 걸린) 답이면 false. 랙·말 조각에 쓰지 않는다.
+    public bool Usable = true;
     public bool Blank => string.IsNullOrWhiteSpace(Answer);
 }
 

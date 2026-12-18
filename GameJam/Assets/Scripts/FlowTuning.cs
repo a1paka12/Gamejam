@@ -35,10 +35,40 @@ public static class FlowTuning
     public const float CorrectionPauseSec = 2.5f;
     public const float CorrectionDotSec = 0.6f;
     public const string CorrectingLabel = "장부 정정 중";
+    // 기록 줄은 다음 과제의 첫 대사가 나올 때까지 남긴다. 그래도 뜬 뒤 이만큼은 보인다.
+    public const float RecordMinVisibleSec = 2f;
+
+    // ---------- 버튼 ----------
+    // 버튼이 생긴 뒤 이 시간 동안은 누름을 받지 않는다. 같은 자리에 주 버튼이 이어 생길 때
+    // 더블클릭의 두 번째 클릭이 새 버튼(예: 3번 [예] 바로 뒤 [제출])을 누르지 않게.
+    public const float ButtonArmSec = 0.4f;
+
+    // ---------- 글 과제 ----------
+    // 여러 줄로 쓰는 과제(Enter가 줄바꿈). 나머지는 입력칸에서 Enter가 제출이다.
+    public static readonly int[] MultiLineTasks = { 5, 10 };
+    public const string MultiLineHint = "줄을 바꾸려면 Enter, 제출은 버튼";
+    // 플레이어 답을 화면에 다시 낼 최소 글자 수(공백·문장부호 뺀 글자·숫자). GameConfig.MinQuoteChars 대신 쓴다.
+    // 자모뿐인 답과 같은 글자 반복은 TextFilter가 거른다.
+    public const int MinQuoteChars = 3;
+
+#if UNITY_EDITOR
+    // 에디터 전용 진단 스위치. 켜면 글 입력 중 text, 조합 문자열, 최종 캡처 값을 Debug.Log로 찍는다.
+    // 플레이어 글이 로그에 남으므로 빌드에는 들어가지 않는다(#if UNITY_EDITOR). 기본은 꺼 둔다.
+    public static bool DebugIme = false;
+#endif
+
+    // ---------- 과제 1 서명 ----------
+    // 서명란에 잉크가 없는데 [서명]을 누르면 띄우는 줄. 과제는 넘어가지 않는다.
+    public const string SignEmptyLine = "서명란이 비어 있습니다.";
+
+    // ---------- 문 옆 패널 ----------
+    // 과제 3, 5, 7, 11이 끝난 뒤 패널이 뜨는 동안 다음 과제를 기다린다(서명이 있는 판만).
+    public static readonly int[] DoorPauseAfterTasks = { 3, 5, 7, 11 };
+    public const float DoorPauseSec = 1.8f;
 
     // ---------- 13번 기록 확인 ----------
-    // 3번에서 "예"(고치지 않겠다)라고 한 판에서 [아닙니다]를 누르면 한 번 더 묻는다.
-    public const string T13_PromiseReminder = "3번 과제에서 고치지 않겠다고 하셨습니다.";
+    // 3번에서 "예"(고치지 않겠다)라고 한 판에서 [아닙니다]를 누르면 한 번 더 묻는다. 7번 대조 줄(T07.L1)과 같은 문장.
+    public const string T13_PromiseReminder = Script.T07_L1;
     public const string T13_Keep = "그대로 둡니다";
     public const string T13_Fix = "고칩니다";
     // 제한 시간 안에 아무것도 누르지 않음. 받아들임과 따로 센다.

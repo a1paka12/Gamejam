@@ -31,6 +31,25 @@ public partial class GameFlow : MonoBehaviour
     // SubmitAction이 받아들인 행동(과제 번호, 행동 id). 서명 패드처럼 화면 쪽이 반응할 때 쓴다.
     public event Action<int, string> ActionReceived;
 
+    // 걸어 다니는 씬에서 과제 n을 시작하기 전에 기다릴 코루틴. WorldBridge가 채운다. null이면 바로 시작한다.
+    public Func<int, IEnumerator> WaitBeforeTask;
+    // 지금 행동(SubmitAction)을 받는 중인가. WorldBridge가 이때만 3D 클릭을 켠다.
+    public bool AcceptingActions => acceptingActions;
+
+    // 9번에서 카드 문장을 정한 직후(인자: 카드 번호, 0부터). 말 조각이 카드에 맞춰 뜬다.
+    public event Action<int> CardShown;
+    // 9번 카드 수(9번이 시작된 뒤 값이 있다).
+    public int CardCount { get; private set; }
+    // 4번(갈림길 문)·8번(문 둘과 해치) 선택지가 화면에 뜬 직후(인자: 과제 번호).
+    public event Action<int> ChoicesShown;
+    // 8번 해치 버튼(8번 선택지가 떠 있는 동안만). 말 조각이 마우스가 다가가는 것을 본다.
+    public Button HatchButton { get; private set; }
+
+    // 과제 1 [서명] 버튼(과제 1 화면이 떠 있는 동안만).
+    public Button SignButton { get; private set; }
+    // 과제 1에서 [서명]을 받아도 되는가(서명란에 잉크가 있는가). SignatureDirector가 채운다. null이면 늘 받는다.
+    public Func<bool> SignAllowed;
+
     // 과제 1 화면이 떠 있는 동안만 값이 있다. 서명 그림이 들어갈 영역.
     public RectTransform SignatureSlot { get; private set; }
     // 판정 화면의 서류 서명란. 마지막(매끄럽게 한) 서명이 들어갈 영역.
@@ -70,13 +89,24 @@ public partial class GameFlow : MonoBehaviour
         new GameObject("GameFlow").AddComponent<GameFlow>();
     }
 
+    SignatureDirector signatureDirector;
+
     void Awake()
     {
         Instance = this;
+        signatureDirector = AddOnce<SignatureDirector>();
+        AddOnce<AudioDirector>();
         font = Font.CreateDynamicFontFromOSFont(
             new[] { "Apple SD Gothic Neo", "Malgun Gothic", "NanumGothic", "Arial" }, 32);
         EnsureEventSystem();
         BuildCanvas();
+        AddOnce<WhisperDirector>(); // 말 조각 캔버스가 심사 캔버스 위에 오도록 캔버스를 만든 뒤
+    }
+
+    T AddOnce<T>() where T : Component
+    {
+        var c = GetComponent<T>();
+        return c != null ? c : gameObject.AddComponent<T>();
     }
 
     void Start()
@@ -109,6 +139,12 @@ public partial class GameFlow : MonoBehaviour
             return;
         }
         string id = actionId.Trim().ToLowerInvariant();
+        // 과제 1: 누른 그 순간의 서명란 상태로 판단한다(SignatureDirector가 이 이벤트를 받고 패드를 지우거나 잠그므로).
+        if (taskNumber == 1 && !SignHasInk())
+        {
+            if (id == "sign") id = "sign_empty";
+            else if (id == "clear") id = "clear_empty";
+        }
         actions.Enqueue(id);
         if (ActionReceived != null)
         {
@@ -116,6 +152,26 @@ public partial class GameFlow : MonoBehaviour
             catch (Exception e) { Debug.LogException(e); }
         }
     }
+
+    bool SignHasInk()
+    {
+        if (SignAllowed == null) return true;
+        try { return SignAllowed(); }
+        catch (Exception e)
+        {
+            Debug.LogException(e);
+            return true;
+        }
+    }
+
+    void InvokeCardShown(int card)
+    {
+        if (CardShown == null) return;
+        try { CardShown(card); }
+        catch (Exception e) { Debug.LogException(e); }
+    }
+
+    void InvokeChoicesShown(int task) => InvokeSafe(ChoicesShown, task);
 
     void BeginActions()
     {
@@ -141,12 +197,24 @@ public partial class GameFlow : MonoBehaviour
     }
 
     // 플레이어 답을 화면에 다시 낼 때 쓰는 하나뿐인 자리. 인용하면 안 되는 답이면 ""를 돌려주고,
-    // 부른 쪽은 고정 문구로 간다. 지금은 빈 답과 짧은 답만 거른다. 욕설 거르기(TextFilter)는 여기에 붙인다.
+    // 부른 쪽은 고정 문구로 간다. 대본 0-2절 1·2단계: TextFilter(금지어, 2자 이하, 자모만, 같은 글자 4번)에
+    // LlmTuning의 추가 금지어(패드립)를 한 번 더 보고, FlowTuning.MinQuoteChars(공백·문장부호 뺀 글자 수)보다
+    // 짧은 답도 거른다.
     public string Quote(string raw, int maxChars)
     {
         string s = TextUtil.Collapse(raw);
-        if (TextUtil.VisibleLength(s) < GameConfig.MinQuoteChars) return "";
-        return TextUtil.CutAtWord(s, maxChars);
+        if (LetterCount(s) < FlowTuning.MinQuoteChars) return "";
+        if (LlmText.HasExtraBanned(s)) return "";
+        if (maxChars <= 0) return "";
+        return TextFilter.Quote(s, maxChars) ?? "";
+    }
+
+    static int LetterCount(string s)
+    {
+        if (string.IsNullOrEmpty(s)) return 0;
+        int n = 0;
+        foreach (char ch in s) if (char.IsLetterOrDigit(ch)) n++;
+        return n;
     }
 
     // 지금까지 끝난 채점만으로 낸 고른 정도(0~100). 구획 문 옆 서명 패널이 쓴다(대본 과제 1).
@@ -195,11 +263,23 @@ public partial class GameFlow : MonoBehaviour
 
             for (int n = first; n <= Tasks.Count; n++)
             {
+                // 걷는 씬이면 그 과제 지점에 닿을 때까지 기다린다(앞 과제의 문 옆 패널 대기가 끝난 뒤).
+                var wait = WaitBeforeTask != null ? WaitBeforeTask(n) : null;
+                if (wait != null) yield return Safe(wait);
+
                 CurrentTask = n;
                 InvokeSafe(TaskStarted, n);
                 yield return Safe(RunTask(n));
                 EndActions();
                 InvokeSafe(TaskEnded, n);
+
+                // 과제 3, 5, 7, 11 뒤에는 문 옆 서명 패널(TaskEnded에서 뜬다)이 다음 과제 화면과 겹치지 않게 기다린다.
+                if (System.Array.IndexOf(FlowTuning.DoorPauseAfterTasks, n) >= 0 &&
+                    signatureDirector != null && signatureDirector.HasSignature)
+                {
+                    float until = Time.unscaledTime + FlowTuning.DoorPauseSec;
+                    while (Time.unscaledTime < until) yield return null;
+                }
             }
             CurrentTask = 0;
             ClearSlots();
@@ -225,7 +305,10 @@ public partial class GameFlow : MonoBehaviour
 
             while (!summaryDone && Time.unscaledTime - summaryStart < GameConfig.SummaryTimeoutSec)
                 yield return null;
-            List<string[]> items = ValidSummary(llmSummary) ? llmSummary : FallbackSummaryItems();
+            List<string[]> items = null;
+            try { items = ValidSummary(llmSummary) ? llmSummary : FallbackSummaryItems(); }
+            catch (Exception e) { Debug.LogException(e); }
+            if (items == null) items = new List<string[]>(); // 14번 항목은 SummaryScreen이 붙인다
 
             yield return Safe(SummaryScreen(items));
             yield return Safe(ReversalScreen(verdict));
@@ -322,6 +405,48 @@ public partial class GameFlow : MonoBehaviour
         }
     }
 
+    // Safe처럼 하위 코루틴을 직접 돌리되, 판(runId)이 바뀌면 다음 단계로 넘어가지 않고 멈춘다.
+    // 멈출 때 남은 반복기를 Dispose해서 using 블록(요청 정리)이 돌게 한다.
+    IEnumerator RunForThisRun(IEnumerator routine, int myRun)
+    {
+        var stack = new Stack<IEnumerator>();
+        stack.Push(routine);
+        while (stack.Count > 0)
+        {
+            if (myRun != runId)
+            {
+                while (stack.Count > 0)
+                {
+                    try { (stack.Pop() as IDisposable)?.Dispose(); }
+                    catch (Exception e) { Debug.LogException(e); }
+                }
+                yield break;
+            }
+            var top = stack.Peek();
+            object current;
+            try
+            {
+                if (!top.MoveNext())
+                {
+                    stack.Pop();
+                    continue;
+                }
+                current = top.Current;
+            }
+            catch (Exception e)
+            {
+                Debug.LogException(e);
+                yield break;
+            }
+            if (current is IEnumerator nested)
+            {
+                stack.Push(nested);
+                continue;
+            }
+            yield return current;
+        }
+    }
+
     // ---------- 채점 ----------
     // 뒤에서 채점을 돌린다. 화면은 기다리지 않는다.
     void StartScoring(int task, string choice, string answer)
@@ -334,11 +459,13 @@ public partial class GameFlow : MonoBehaviour
         string a = answer ?? "";
         try
         {
-            StartCoroutine(Scorer.Score(def, choice, a, r =>
+            // 판이 바뀌면 그 자리에서 멈춘다. Scorer는 응답을 받은 뒤 LlmGate.Report를 부르는데, 이전 판의 늦은
+            // 실패가 새 판의 연속 실패 횟수에 더해지지 않게 응답 뒤 단계로 넘어가지 않는다.
+            StartCoroutine(RunForThisRun(Scorer.Score(def, choice, a, r =>
             {
                 if (myRun != runId) return;
                 scores[task] = r;
-            }));
+            }), myRun));
         }
         catch (Exception e)
         {
