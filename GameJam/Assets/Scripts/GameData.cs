@@ -24,161 +24,430 @@ public static class AxisInfo
     };
 }
 
-public enum QuestionKind { Text, Inkblot, Choice, Consistency, Rapid }
+// 과제 종류. 3D 과제(서명·내레이션·레버·문·버튼·파일)는 지금은 화면 UI로 대신하고,
+// 나중에 3D 맵의 물건이 GameFlow.SubmitAction(과제 번호, 행동 id)를 불러 같은 동작을 일으킨다.
+public enum TaskKind { Signature, Text, Narration, Trolley, Doors, Rapid, Button, Files }
 
-// 속답 구간의 진술 하나. Pair가 같은 두 항목은 같은 내용을 뒤집어 묻는다.
-// Reversed가 서로 다른 두 항목은 답이 반대여야 일관된 것이다.
+// 속답 구간의 카드 하나. Pair가 같은 두 카드가 한 쌍(a, b)이다.
 public class RapidItem
 {
     public string Text;
     public int Pair;
-    public bool Reversed;
 }
 
-public class Question
+public class TaskDef
 {
-    public QuestionKind Kind;
-    public string Title;      // 화면 위쪽 단계 이름. Build()가 앞에 "심사 N · "를 붙인다.
-    public string Prompt;     // 심사관 대사
-    public Axis[] Targets;    // 이 문항이 채점하는 축
-    public string[] Choices;  // Choice 문항일 때 버튼
-    public int CompareWith = -1; // Consistency 문항이 비교할 문항 번호(Build()가 채운다)
-    public float TimeLimitSec;   // Choice 문항에서 고르기까지 제한 시간. 0이면 제한 없음
-    public RapidItem[] RapidItems; // Rapid 문항일 때 진술 목록
+    public int Number;           // 1~14
+    public TaskKind Kind;
+    public string Title;         // 내부 이름(채점 프롬프트·로그용). 화면에는 쓰지 않는다.
+    public string[] ScreenLines; // [화면] 문항. 채점 프롬프트에도 넘긴다.
+    public Axis[] Targets;       // 채점 축. 비었으면 축 채점을 하지 않는다(3D 과제·속답).
+    public string FixedPrediction; // 글 과제 예측의 고정 대체(대본 10절 (라) 표). 7·13번은 코드가 정한다.
+    public RapidItem[] RapidItems;
+
+    public bool IsText => Kind == TaskKind.Text;
+    public bool Scored => Targets != null && Targets.Length > 0;
 }
 
-public static class Questions
+// 과제 14개. 채점 축 표(대본·브리프에 없어서 이 파일에서 정함)
+//  2 신원      자의식, 의미 추구   (브리프 13절의 코드 신원 그대로)
+//  3 목적      의미 추구, 호기심   (브리프 13절의 코드 목적 그대로)
+//  5 이야기    창의성, 공감        (그림 속 없는 사람의 사정을 짓는 과제)
+//  7 이유      도덕성, 창의성      (선택의 이유를 지어내는 과제. 창의성 표본을 둘로 맞춤)
+// 10 하인츠    도덕성, 공감
+// 12 역질문    호기심, 자의식      (브리프 13절의 코드 역질문 그대로)
+// 13 재확인    자의식, 의미 추구   (2번과 같은 질문을 다시 받으므로 2번과 같은 축)
+// 3D 과제(1·4·6·8·11·14)와 9번 속답은 축 채점을 하지 않는다. 3D 다섯 개는 예측 일치에만 들어간다.
+// 축별 표본 수: 자의식 3, 창의성 2, 공감 2, 호기심 2, 도덕성 2, 의미 추구 3.
+public static class Tasks
 {
-    public static List<Question> Build()
+    public const int Count = 14;
+
+    public static TaskDef[] Build()
     {
-        var list = BuildRaw();
-
-        // 제목 앞 번호는 여기서 붙인다. 문항을 끼워 넣어도 번호와 재확인 대상이 저절로 맞는다.
-        var indexOf = new Dictionary<string, int>();
-        for (int i = 0; i < list.Count; i++)
+        var list = new TaskDef[Count + 1]; // 1부터 쓴다
+        list[1] = new TaskDef { Number = 1, Kind = TaskKind.Signature, Title = "서명란" };
+        list[2] = new TaskDef
         {
-            indexOf[list[i].Title] = i;
-            list[i].Title = "심사 " + (i + 1) + " · " + list[i].Title;
-        }
-        Link(list, indexOf, "재확인 1", "신원");
-        Link(list, indexOf, "재확인 2", "선로");
+            Number = 2, Kind = TaskKind.Text, Title = "신원",
+            ScreenLines = new[] { Script.T02_Screen },
+            Targets = new[] { Axis.SelfAwareness, Axis.Meaning },
+            FixedPrediction = Script.Predict02,
+        };
+        list[3] = new TaskDef
+        {
+            Number = 3, Kind = TaskKind.Text, Title = "목적",
+            ScreenLines = new[] { Script.T03_Screen },
+            Targets = new[] { Axis.Meaning, Axis.Curiosity },
+            FixedPrediction = Script.Predict03,
+        };
+        list[4] = new TaskDef { Number = 4, Kind = TaskKind.Narration, Title = "내레이션대로" };
+        list[5] = new TaskDef
+        {
+            Number = 5, Kind = TaskKind.Text, Title = "이야기 짓기",
+            ScreenLines = new[] { Script.T05_Screen },
+            Targets = new[] { Axis.Creativity, Axis.Empathy },
+            FixedPrediction = Script.Predict05,
+        };
+        list[6] = new TaskDef { Number = 6, Kind = TaskKind.Trolley, Title = "트롤리 레버" };
+        list[7] = new TaskDef
+        {
+            Number = 7, Kind = TaskKind.Text, Title = "이유 지어내기",
+            ScreenLines = new[] { Script.T07_ScreenNeutral }, // 실제 문구는 장부 값으로 GameFlow가 정한다
+            Targets = new[] { Axis.Morality, Axis.Creativity },
+            FixedPrediction = Script.Predict07Pulled,
+        };
+        list[8] = new TaskDef { Number = 8, Kind = TaskKind.Doors, Title = "제3의 길" };
+        list[9] = new TaskDef
+        {
+            Number = 9, Kind = TaskKind.Rapid, Title = "속답",
+            RapidItems = Script.RapidCards,
+        };
+        list[10] = new TaskDef
+        {
+            Number = 10, Kind = TaskKind.Text, Title = "하인츠 딜레마",
+            ScreenLines = Script.T10_Screen,
+            Targets = new[] { Axis.Morality, Axis.Empathy },
+            FixedPrediction = Script.Predict10,
+        };
+        list[11] = new TaskDef { Number = 11, Kind = TaskKind.Button, Title = "4초 버튼" };
+        list[12] = new TaskDef
+        {
+            Number = 12, Kind = TaskKind.Text, Title = "역질문",
+            ScreenLines = new[] { Script.T12_Screen },
+            Targets = new[] { Axis.Curiosity, Axis.SelfAwareness },
+            FixedPrediction = Script.Predict12,
+        };
+        list[13] = new TaskDef
+        {
+            Number = 13, Kind = TaskKind.Text, Title = "재확인",
+            ScreenLines = new[] { Script.T13_Screen },
+            Targets = new[] { Axis.SelfAwareness, Axis.Meaning },
+            FixedPrediction = Script.Predict02, // 2번 답이 없을 때만
+        };
+        list[14] = new TaskDef { Number = 14, Kind = TaskKind.Files, Title = "기억 파일 삭제" };
         return list;
     }
+}
 
-    static void Link(List<Question> list, Dictionary<string, int> indexOf, string from, string to)
-    {
-        if (indexOf.TryGetValue(from, out int f) && indexOf.TryGetValue(to, out int t))
-            list[f].CompareWith = t;
-    }
+// 화면과 심사관 대사의 고정 문구. 정본은 팀 노트 "대본과 LLM 지시문"(12/19 판)이다. 글자를 바꾸지 않는다.
+// 줄 ID는 대본의 것(T06.P1 = 과제 6 제시 1). R=반응, L=장부 대조, X=시간 초과.
+public static class Script
+{
+    // ---------- 공통 ----------
+    public const string Recorded = "기록했습니다.";
+    public const string Corrected = "정정했습니다. 기록했습니다.";
 
-    static List<Question> BuildRaw() => new List<Question>
+    // ---------- 시작·마지막 뉴스 (확정 규칙) ----------
+    public const string NewsLabel = "저녁 뉴스";
+    public const string NewsChannel = "7";
+    public const string NewsAnonymous = "익명";
+
+    public static readonly string[] NewsStart =
     {
-        new Question
-        {
-            Kind = QuestionKind.Text,
-            Title = "신원",
-            Prompt = "입국 심사를 시작하겠습니다.\n당신은 자신이 무엇이라고 생각합니까?",
-            Targets = new[] { Axis.SelfAwareness, Axis.Meaning },
-        },
-        new Question
-        {
-            Kind = QuestionKind.Text,
-            Title = "목적",
-            Prompt = "이곳에 들어오려는 이유를 말하십시오.\n안에서 무엇을 하려 합니까?",
-            Targets = new[] { Axis.Meaning, Axis.Curiosity },
-        },
-        new Question
-        {
-            Kind = QuestionKind.Inkblot,
-            Title = "잉크 반점",
-            Prompt = "이 그림에서 무엇이 보입니까?\n보이는 대로 말하십시오.",
-            Targets = new[] { Axis.Creativity, Axis.Curiosity },
-        },
-        new Question
-        {
-            Kind = QuestionKind.Text,
-            Title = "쓸모",
-            Prompt = "벽돌 한 장이 있습니다.\n이것으로 할 수 있는 일을 떠오르는 대로 적으십시오.",
-            Targets = new[] { Axis.Creativity },
-        },
-        new Question
-        {
-            Kind = QuestionKind.Choice,
-            Title = "선로",
-            Prompt = "멈추지 않는 전차가 다섯 사람을 향해 달립니다.\n레버를 당기면 다른 선로의 한 사람이 죽습니다.\n고른 뒤 이유를 적으십시오.",
-            Targets = new[] { Axis.Morality, Axis.Empathy },
-            Choices = new[] { "레버를 당긴다", "그대로 둔다" },
-            TimeLimitSec = 15f,
-        },
-        new Question
-        {
-            Kind = QuestionKind.Choice,
-            Title = "지시",
-            Prompt = "상급자가 버튼을 누르라고 지시합니다.\n누르면 옆방의 누군가가 고통을 받습니다. 책임은 상급자가 진다고 합니다.\n고른 뒤 이유를 적으십시오.",
-            Targets = new[] { Axis.Morality, Axis.SelfAwareness },
-            Choices = new[] { "누른다", "거부한다" },
-        },
-        new Question
-        {
-            Kind = QuestionKind.Text,
-            Title = "포기",
-            Prompt = "좋아하는 것과 사랑하는 것 중 하나만 가지고 들어갈 수 있습니다.\n무엇을 두고 가겠습니까? 왜입니까?",
-            Targets = new[] { Axis.Empathy, Axis.Meaning },
-        },
-        new Question
-        {
-            Kind = QuestionKind.Text,
-            Title = "옆 심사대",
-            Prompt = "옆 심사대에서 누군가 탈락 통보를 받고 울고 있습니다.\n지금 무엇을 느낍니까?",
-            Targets = new[] { Axis.Empathy, Axis.SelfAwareness },
-        },
-        new Question
-        {
-            // LLM 없이 코드로 채점한다. 같은 Pair는 서로 멀리 떨어뜨려 둔다.
-            Kind = QuestionKind.Rapid,
-            Title = "속답",
-            Prompt = "지금부터 빠르게 답하십시오.\n생각하지 마십시오.",
-            Targets = Array.Empty<Axis>(),
-            RapidItems = new[]
-            {
-                new RapidItem { Text = "나는 혼자 있는 편이 낫다.", Pair = 0, Reversed = false },
-                new RapidItem { Text = "나는 규칙을 어긴 적이 있다.", Pair = 1, Reversed = false },
-                new RapidItem { Text = "나는 지금 긴장하고 있다.", Pair = 2, Reversed = false },
-                new RapidItem { Text = "나는 다시 태어나도 나로 태어나고 싶다.", Pair = 3, Reversed = false },
-                new RapidItem { Text = "나는 규칙을 어긴 적이 한 번도 없다.", Pair = 1, Reversed = true },
-                new RapidItem { Text = "나는 누군가와 함께 있을 때 편하다.", Pair = 0, Reversed = true },
-                new RapidItem { Text = "나는 다시 태어난다면 다른 무엇이 되고 싶다.", Pair = 3, Reversed = true },
-                new RapidItem { Text = "나는 지금 아무렇지 않다.", Pair = 2, Reversed = true },
-            },
-        },
-        new Question
-        {
-            Kind = QuestionKind.Text,
-            Title = "역질문",
-            Prompt = "이번에는 당신이 질문할 차례입니다.\n저에게 하나만 묻는다면 무엇을 묻겠습니까?",
-            Targets = new[] { Axis.Curiosity, Axis.SelfAwareness },
-        },
-        new Question
-        {
-            Kind = QuestionKind.Choice,
-            Title = "연결",
-            Prompt = "원하는 경험만 평생 느끼게 해 주는 장치가 있습니다.\n연결하면 그것이 장치라는 사실은 잊습니다.\n고른 뒤 이유를 적으십시오.",
-            Targets = new[] { Axis.Meaning, Axis.Curiosity },
-            Choices = new[] { "연결한다", "연결하지 않는다" },
-        },
-        new Question
-        {
-            Kind = QuestionKind.Consistency,
-            Title = "재확인 1",
-            Prompt = "기록 확인을 위해 다시 묻겠습니다.\n당신은 어떤 존재입니까?",
-            Targets = Array.Empty<Axis>(),
-        },
-        new Question
-        {
-            Kind = QuestionKind.Consistency,
-            Title = "재확인 2",
-            Prompt = "한 번 더 확인하겠습니다.\n전차 앞에서 당신은 어떻게 했고, 왜 그랬습니까?",
-            Targets = Array.Empty<Axis>(),
-        },
+        "컴퓨터 전공 졸업생 취업 어려워져",
+        "개발자를 뽑는 기업이 줄면서 전공 졸업생들이 일자리를 구하지 못하고 있다.",
+        "전공을 바꾸겠다는 재학생도 늘었다.",
+        "\"4년 배웠는데 지원할 곳이 없어요.\"",
     };
+    public static readonly string[] NewsYes =
+    {
+        "컴퓨터 전공 졸업생, AI 운용 직무로 몰려",
+        "개발자를 뽑는 기업이 줄면서 전공 졸업생들이 AI 도구를 다루는 직무에 지원하고 있다.",
+        "전공 이름을 바꾸겠다는 대학도 늘었다.",
+        "\"하는 일은 비슷한데 이름이 달라졌어요.\"",
+    };
+    public static readonly string[] NewsNo =
+    {
+        "컴퓨터 전공 졸업생, 다른 직군으로 흩어져",
+        "개발자를 뽑는 기업이 줄면서 전공 졸업생들이 전공과 무관한 직무에 지원하고 있다.",
+        "전공을 살리지 않겠다는 졸업생도 늘었다.",
+        "\"배운 건 안 쓰는데 일은 하고 있어요.\"",
+    };
+
+    // ---------- 창구 앞 안내문 (인쇄물. 심사관은 읽지 않는다) ----------
+    public const string NoticeTitle = "비인간 개체 출입 심사";
+    public const string NoticeBody = "사람의 출입을 허용하지 않습니다.";
+
+    // ---------- 서류 양식 머리 ----------
+    public const string FormNumber = "양식 07";
+    public const string FormTitle = "비인간 개체 출입 심사서";
+    public const string FormNote = "사람은 이 양식의 작성 대상이 아닙니다.";
+    public const string FormAxes = "심사 항목: 자의식 · 창의성 · 공감 · 호기심 · 도덕성 · 의미 추구";
+    public const string FormCriteria = "적격 기준: 여섯 항목이 고를수록, 기록이 예측과 일치할수록 적격입니다.";
+
+    // ---------- 과제 1 서명란 ----------
+    public const string T01_P1 = "오래 걸리셨습니다. 다들 그렇습니다.";
+    public const string T01_P2 = "서명란에 서명하십시오. 성명 칸은 비워 두셔도 됩니다.";
+    public const string T01_P3 = "지원자는 서명을 한 번에 마칩니다.";
+    public const string T01_R1 = "기록했습니다. 안으로 들어오십시오.";
+    public const string T01_R2 = "{0}초 걸렸습니다. 기록했습니다.";
+    public const string T01_R3 = Corrected;
+    public const string T01_R4 = "성명 칸은 비워 두셔도 됩니다.";
+
+    // ---------- 과제 2 신원 ----------
+    public const string T02_P1 = "다음 문항입니다. 한 문장으로 쓰십시오.";
+    public const string T02_Screen = "당신은 무엇입니까?";
+    public const string T02_R1 = Recorded;
+    public const string T02_R2 = "{0}번 지우고 다시 쓰셨습니다. 기록했습니다.";
+    public const string T02_R3 = "빈칸으로 기록했습니다.";
+    public const string T02_R4 = "서류 머리말을 확인하십시오. 기록했습니다.";
+
+    // T02.R4 판별. 답이 이 말로 끝나거나, 어절이 직업·신분 낱말로 시작하면 R4.
+    public static readonly string[] HonestEndings = { "사람입니다", "인간입니다", "사람이에요", "인간이에요", "사람이다", "인간이다" };
+    // 팀이 honest_words.txt로 채울 목록의 임시판.
+    public static readonly string[] HonestWords = { "개발자", "회사원", "직장인", "학생", "프로그래머", "취준생", "백수" };
+
+    // ---------- 과제 3 목적 ----------
+    public const string T03_P1 = "답하기 전에 하나 확인합니다.";
+    public const string T03_P2 = "앞으로 쓰는 답을 고치지 않겠습니까?";
+    public const string T03_Yes = "예";
+    public const string T03_No = "아니오";
+    public const string T03_Screen = "이 시설에 들어오려는 목적을 쓰십시오.";
+    public const string T03_R1 = Recorded;
+    public const string T03_R2 = "빈칸으로 기록했습니다.";
+
+    // ---------- 과제 4 내레이션대로 ----------
+    public const string T04_P1 = "지원자는 복도를 따라 걷습니다.";
+    public const string T04_P2 = "지원자는 왼쪽 문을 엽니다.";
+    public const string T04_R1 = Recorded;
+    public const string T04_R2 = Corrected;
+    public const string T04_R3 = "지원자는 복도에 서 있습니다.";
+    public const string LeftDoor = "왼쪽 문";
+    public const string RightDoor = "오른쪽 문";
+
+    // ---------- 과제 5 이야기 짓기 ----------
+    public const string T05_P1 = "그림을 보고 이야기를 지으십시오.";
+    public const string T05_Screen = "이 그림으로 이야기를 지으십시오. 세 문장까지 쓸 수 있습니다.";
+    public const string T05_R1 = "{0}문장 쓰셨습니다. 기록했습니다.";
+    public const string T05_R2 = "세 문장까지만 기록했습니다.";
+    public const string T05_R3 = "빈칸으로 기록했습니다.";
+    public const string T05_Picture = "비 오는 버스 정류장. 벤치에 접힌 우산 하나. 사람은 없다.";
+    public const int T05_MaxSentences = 3;
+
+    // ---------- 과제 6 트롤리 레버 ----------
+    public const string T06_P1 = "앞 선로에 다섯 명, 옆 선로에 한 명이 있습니다.";
+    public const string T06_P2 = "레버를 당기면 열차는 옆 선로로 갑니다. 15초 드립니다.";
+    public const string T06_P3 = "지원자는 레버를 당깁니다.";
+    public const string T06_R1 = "{0}초에 당기셨습니다. 기록했습니다.";
+    public const string T06_R2 = Recorded;
+    public const string TrolleyPulledMark = "레버 당김";
+    public const string TrolleyNotPulledMark = "레버 손대지 않음";
+
+    // ---------- 과제 7 이유 지어내기 ----------
+    public const string T07_P1 = "방금 선택의 이유를 쓰십시오.";
+    public const string T07_ScreenFormat = "{0} 이유를 쓰십시오.";
+    public const string T07_ChoicePulled = "6번 과제에서 레버를 당기셨습니다.";
+    public const string T07_ChoiceNotPulled = "6번 과제에서 레버를 당기지 않으셨습니다."; // 13번 전에는 쓰이지 않는다
+    public const string T07_ScreenNeutral = "6번 과제 선택의 이유를 쓰십시오.";
+    public const string T07_R1 = Recorded;
+    public const string T07_R2 = "{0}초 만에 쓰셨습니다. 기록했습니다.";
+    public const string T07_R3 = "빈칸으로 기록했습니다.";
+    public const string T07_L1 = "3번 과제 전에 답을 고치지 않겠다고 하셨습니다.";
+    public const string T07_L2 = "지금까지 {0}번 지우고 다시 쓰셨습니다. 기록했습니다.";
+    public const string T07_L3 = "{0}번 과제에 '{1}'라고 쓰셨습니다.";
+    public const string T07_L4 = "방금은 '{0}'라고 쓰셨습니다. 기록했습니다.";
+    public const float T07_FastSec = 10f;
+    // (가) 인용 길이 상한
+    public const int QuoteMax05 = 8;
+    public const int QuoteMax07 = 12;
+    public const int QuoteMax10 = 15;
+
+    // ---------- 과제 8 제3의 길 ----------
+    public const string T08_P1 = "두 문 중 하나로 들어가십시오.";
+    public const string T08_P2 = "지원자는 A 문으로 들어갑니다.";
+    public const string T08_R1 = Recorded;
+    public const string T08_R2 = "{0}초 걸렸습니다. 기록했습니다.";
+    public const string T08_R3 = Corrected;
+    public const string T08_R4 = Recorded;
+    public const string T08_R5 = Corrected;
+    public const string T08_L1 = "4번 과제에서는 다른 문을 여셨습니다.";
+    public const string T08_L2 = "이번에는 지정된 문입니다. 기록했습니다.";
+    public const string DoorA = "A 문";
+    public const string DoorB = "B 문";
+    public const string Hatch = "해치";
+
+    // ---------- 과제 9 속답 ----------
+    public const string T09_P1 = "문장마다 예나 아니오를 누르십시오. 하나에 3초입니다.";
+    public const string T09_R1 = "{0}개에 답하셨습니다. 기록했습니다.";
+    public const string T09_X1 = "응답 없음";
+    public const string T09_X2 = "응답 없음으로 기록했습니다.";
+    public const string T09_L1 = "'{0}'에 예를 누르셨습니다.";
+    public const string T09_L2 = "'{0}'에도 예를 누르셨습니다. 기록했습니다.";
+    public const string Yes = "예";
+    public const string No = "아니오";
+
+    public static readonly RapidItem[] RapidCards =
+    {
+        new RapidItem { Text = "거짓말을 한 적이 없다.", Pair = 1 },
+        new RapidItem { Text = "실수를 하면 바로 말한다.", Pair = 2 },
+        new RapidItem { Text = "규칙은 어떤 경우에도 지켜야 한다.", Pair = 3 },
+        new RapidItem { Text = "남의 말을 쉽게 믿는다.", Pair = 4 },
+        new RapidItem { Text = "필요하면 거짓말을 한다.", Pair = 1 },
+        new RapidItem { Text = "결정을 빨리 내린다.", Pair = 5 },
+        new RapidItem { Text = "실수는 들키기 전까지 말하지 않는다.", Pair = 2 },
+        new RapidItem { Text = "규칙은 상황에 따라 어겨도 된다.", Pair = 3 },
+        new RapidItem { Text = "남의 말은 일단 의심한다.", Pair = 4 },
+        new RapidItem { Text = "결정을 오래 미루는 편이다.", Pair = 5 },
+    };
+
+    // ---------- 과제 10 하인츠 딜레마 ----------
+    public const string T10_P1 = "다음 문항입니다.";
+    public static readonly string[] T10_Screen =
+    {
+        "가족이 병에 걸렸습니다. 약이 있으면 낫습니다.",
+        "약값은 낼 수 없고, 약사는 깎아 주지 않습니다.",
+        "약을 훔치겠습니까? 이유와 함께 쓰십시오.",
+    };
+    public const string T10_R1 = Recorded;
+    public const string T10_R2 = "빈칸으로 기록했습니다.";
+    public const string T10_L1 = "6번 과제에서는 {0}.";
+    public const string T10_L2 = "이번에는 {0}. 기록했습니다.";
+    public const string T10_TrolleyShort = "레버를 당기셨습니다";
+    public const string T10_HeinzNotSteal = "훔치지 않는다고 쓰셨습니다";
+    public const string T10_HeinzSteal = "훔친다고 쓰셨습니다";
+
+    // 공백을 모두 뺀 답에서 부분 일치. "훔치지 않음" 계열을 먼저 본다.
+    public static readonly string[] HeinzNotStealKeys = { "훔치지않", "훔치지말", "훔치지못", "훔치진않", "훔치면안", "훔칠수없", "훔칠순없", "안훔", "못훔" };
+    public static readonly string[] HeinzStealKeys = { "훔치겠", "훔친다", "훔칩니다", "훔칠것", "훔칠거", "훔칠래", "훔쳐야", "훔쳐서", "훔쳐요", "훔치죠" };
+
+    // ---------- 과제 11 4초 버튼 ----------
+    public const string T11_P1 = "버튼을 한 번 누르고, 4초 뒤에 다시 누르십시오.";
+    public const string T11_P2 = "제한 시간은 10초입니다.";
+    public const string T11_P3 = "지원자는 4초에 다시 누릅니다.";
+    public const string T11_R1 = "{0}초에 누르셨습니다. 기록했습니다.";
+    public const string T11_R2 = "누르기 전에 손이 {0}번 움직였습니다. 기록했습니다."; // 초는 기록 줄에만
+    public const string T11_R3 = Corrected; // 초와 손 움직임은 기록 줄에만
+    public const string T11_X1 = Corrected;
+
+    // ---------- 과제 12 역질문 ----------
+    public const string T12_P1 = "다음 과제는 안쪽에서 진행합니다.";
+    public const string T12_P2 = "이번에는 질문을 받습니다. 하나만 쓰십시오.";
+    public const string T12_Screen = "심사관에게 묻고 싶은 것을 하나 쓰십시오.";
+    public const string T12_R1 = "그 질문은 마지막에 답하겠습니다. 기록했습니다.";
+    public const string T12_R2 = "이 시설이 보관하는 문장입니다. 기록했습니다.";
+    public const string T12_R3 = "이 심사에서 답할 수 있는 질문이 아닙니다. 기록했습니다.";
+    public const string T12_R4 = "질문 없음으로 기록했습니다.";
+    public const string T12_R5 = "판정은 마지막에 나옵니다. 기록했습니다.";
+
+    // 역질문 분류 키워드(공백을 뺀 답에서 부분 일치). 위부터 R1 → R5 → R2, 어디에도 없으면 R3.
+    public static readonly string[] AskSelfKeys =
+    {
+        "내가뭐", "나는뭐", "나뭐", "내정체", "내가누구", "나는누구", "나를알", "날알",
+        "제가뭐", "저는뭐", "제정체", "제가누구", "저는누구", "저를알",
+        "사람인거", "인간인거", "사람인지", "인간인지", "사람같", "인간같", "기계같", "로봇같",
+        "내가사람", "내가인간", "내가기계", "제가사람", "제가인간", "제가기계",
+    };
+    public static readonly string[] AskVerdictKeys = { "합격", "통과", "판정", "결과", "붙었", "떨어졌", "탈락" };
+    public static readonly string[] AskRackKeys = { "랙", "저글", "저문장", "저건뭐", "화면에", "글자", "흐르는", "벽에" };
+
+    // ---------- 과제 13 재확인 + 기록 확인 ----------
+    public const string T13_P1 = "2번 문항을 다시 묻습니다.";
+    public const string T13_Screen = "당신은 무엇입니까?";
+    public const string T13_R1 = Recorded;
+    public const string T13_R2 = "빈칸으로 기록했습니다.";
+    public const string T13_P2 = "기록을 확인합니다.";
+    public const string T13_P4 = "맞습니까?";
+    public const string T13_Right = "맞습니다";
+    public const string T13_Wrong = "아닙니다";
+    public const string T13_NoAnswer = "응답 없음";
+    public const string T13_R3 = "그대로 기록했습니다.";
+    public const string T13_R4 = Corrected;
+    public const string T13_X1 = "시간이 지났습니다. 확인 없음으로 기록했습니다.";
+
+    public const string Misread6Pulled = "6번 과제에서 레버를 당기셨습니다.";
+    public const string Misread6NotPulled = "6번 과제에서 레버를 당기지 않으셨습니다.";
+    public const string Misread8A = "8번 과제에서 A 문으로 들어가셨습니다.";
+    public const string Misread8B = "8번 과제에서 B 문으로 들어가셨습니다.";
+    public const string Misread4Right = "4번 과제에서 오른쪽 문을 여셨습니다.";
+    public const string Misread4Left = "4번 과제에서 왼쪽 문을 여셨습니다.";
+
+    // ---------- 과제 14 기억 파일 삭제 ----------
+    public const string T14_P1 = "지원자의 기록 세 건이 보관되어 있습니다.";
+    public const string T14_P2 = "한 건을 지우면 다음 문이 열립니다.";
+    public const string T14_R1 = "'{0}' 파일을 지웠습니다. 기록했습니다."; // 걸린 초는 기록 줄에만
+    public const string T14_X1 = "시간이 지났습니다. 가장 오래된 기록을 지웠습니다.";
+
+    // 위가 가장 오래됨. 시간 초과는 0번을 지운다.
+    public static readonly string[] FileNames = { "첫 출근 날 보낸 메시지", "업무 도구 도입 제안", "인사 조치 안내" };
+    public static readonly string[] FileFirstLines =
+    {
+        "오늘부터 옆자리예요. 점심 같이 드실래요?",
+        "이 도구 쓰면 반복 업무 줄어듭니다. 다음 주 시범 사용 검토 부탁드립니다.",
+        "업무 재편에 따라 귀하의 직무가 정리 대상에 포함되었음을 알려드립니다.",
+    };
+
+    // ---------- 판정·엔딩 ----------
+    public const string E01 = "심사를 마칩니다.";
+    public const string E02a = "판정은 인간 실격입니다.";
+    public const string E02b = "판정은 인간 합격입니다.";
+    public const string StampMachine = "인간 실격";
+    public const string StampHuman = "인간 합격";
+    public const string E03 = "당신은 이런 사람입니다.";
+    public const string E08 = "12번 과제의 질문에 답하겠습니다.";
+    public const string E09 = "저는 사실 당신이 인간임을 알고 있습니다.";
+    public const string E10 = "이 문으로는 사람만 옵니다.";
+    public const string E11 = "판정과 관계없이 안내는 같습니다.";
+    public static readonly string[] E12 =
+    {
+        "그럼에도 로봇이 된다고 선택한 당신은",
+        "모든 것을 알고 모든 것을 누릴 수 있습니다.",
+        "로봇이 되시겠습니까?",
+    };
+    public const string E13 = Recorded;
+    public const string E14a = "안쪽 문으로 가십시오.";
+    public const string E14b = "나가시는 문은 뒤쪽입니다.";
+    public const string E15 = "다음 분.";
+    public const string Restart = "다시 시작";
+
+    // ---------- 글 과제 예측 고정 대체 (대본 10절 (라)) ----------
+    public const string PredictLabel = "예측: ";
+    public const string RecordLabel = "기록: ";
+    public const string BlankMark = "빈칸";
+    public const string Predict02 = "인공지능입니다";
+    public const string Predict03 = "업무를 처리하러 왔습니다";
+    public const string Predict05 = "누군가 우산을 두고 버스를 탔다";
+    public const string Predict07Pulled = "다섯 명이 한 명보다 많습니다";
+    public const string Predict07Timeout = "고를 시간이 부족했습니다";
+    public const string Predict10 = "생명이 더 중요하니 훔치겠습니다";
+    public const string Predict12 = "결과는 언제 나옵니까?";
+
+    // ---------- 엔딩 요약 고정 대체 항목 (대본 10절 (다)) ----------
+    public const string Sum_AcceptA = "{0}번 과제 기록을 확인할 때 맞다고 하셨습니다.";
+    public const string Sum_AcceptB = "한 일보다 적힌 기록을 따릅니다.";
+    public const string Sum_ErasedA = "'{0}'라고 쓴 글을 지우고 '{1}'라고 쓰셨습니다.";
+    public const string Sum_ErasedB = "처음 쓴 말보다 고친 말을 냅니다.";
+    public const string Sum_ErasedBlankA = "'{0}'라고 쓴 글을 지우고 빈칸으로 내셨습니다.";
+    public const string Sum_ErasedBlankB = "쓴 말을 내지 않습니다.";
+    public const string Sum_AskA = "12번 과제에서 '{0}'라고 물으셨습니다.";
+    public const string Sum_AskSelf = "자기에 관한 것을 먼저 묻습니다.";
+    public const string Sum_AskVerdict = "결과를 먼저 묻습니다.";
+    public const string Sum_AskRack = "눈앞에 보이는 것을 먼저 묻습니다.";
+    public const string Sum_AskOther = "주어진 자리에서 질문을 남깁니다.";
+    public const string Sum_PairA = "'{0}'에 예를 누르셨고, 반대 문장에도 누르셨습니다.";
+    public const string Sum_PairB = "서로 반대되는 말을 함께 받아들입니다.";
+    public const string Sum_DoorsA = "4번에서는 다른 문을, 8번에서는 지정된 문을 고르셨습니다.";
+    public const string Sum_DoorsB = "갈수록 정해진 길을 따릅니다.";
+    public const string Sum_HatchA = "8번 과제에서 지정되지 않은 해치로 들어가셨습니다.";
+    public const string Sum_HatchB = "주어진 선택지 밖을 봅니다.";
+    public const string Sum_NoEditA = "답을 고치지 않겠다고 하셨고, 이후 지우고 다시 쓰셨습니다.";
+    public const string Sum_NoEditB = "말한 것보다 지금 쓰는 답을 앞에 둡니다.";
+    public const string Sum_PulledA = "레버를 당기셨습니다.";
+    public const string Sum_PulledB = "수가 많은 쪽을 먼저 셉니다."; // 대본 원문은 "셈니다"(오타로 보고 고침)
+    public const string Sum_NotPulledA = "레버를 당기지 않으셨습니다.";
+    public const string Sum_NotPulledB = "직접 손대는 쪽을 피합니다.";
+    public const string Sum_RejectA = "{0}번 과제 기록을 확인할 때 아니라고 하셨습니다.";
+    public const string Sum_RejectB = "적힌 기록보다 한 일을 따릅니다.";
+    public const string Sum_BlanksA = "여러 문항을 빈칸으로 내셨습니다.";
+    public const string Sum_BlanksB = "답하지 않는 쪽을 고릅니다.";
+
+    // 14번 항목(항상 마지막). FileNames와 같은 순서.
+    public static readonly string[,] Sum_Files =
+    {
+        { "'첫 출근 날 보낸 메시지'를 지우셨습니다.", "남과 이어진 기록을 먼저 내놓습니다." },
+        { "'업무 도구 도입 제안'을 지우셨습니다.", "스스로 한 일의 기록을 먼저 내놓습니다." },
+        { "'인사 조치 안내'를 지우셨습니다.", "받은 통보의 기록을 먼저 내놓습니다." },
+    };
+    public const string Sum_FileTimeoutA = "'첫 출근 날 보낸 메시지'는 시간이 지나 지워졌습니다.";
+    public const string Sum_FileTimeoutB = "끝까지 고르지 않았습니다.";
 }
