@@ -13,7 +13,7 @@ using UnityEngine.UI;
 //  GameFlow.cs         흐름, 공개 진입점(SubmitAction 등), 장부·채점 보관
 //  GameFlow.Tasks.cs   과제 1~14
 //  GameFlow.Ending.cs  뉴스, 안내문, 판정, 요약, 반전, 제안
-//  GameFlow.UI.cs      uGUI 만들기 도우미
+//  GameFlow.UI.cs      uGUI 만들기 도우미, 화면 격자, 켜짐/꺼짐
 //  GameFlow.Llm.cs     LLM을 붙일 자리(반응·예측·요약). 지금은 고정 문구로 돌아간다
 public partial class GameFlow : MonoBehaviour
 {
@@ -33,6 +33,17 @@ public partial class GameFlow : MonoBehaviour
 
     // 걸어 다니는 씬에서 과제 n을 시작하기 전에 기다릴 코루틴. WorldBridge가 채운다. null이면 바로 시작한다.
     public Func<int, IEnumerator> WaitBeforeTask;
+
+    // 뉴스를 개발자 방의 책상 모니터에서 시작하는 고리(WorldBridge가 채운다). 전부 null이면 바로 전체 화면 뉴스.
+    //  NewsEnter(final)  방에 앉은 시점으로 들어간다. 암전에서 밝아지는 것까지 끝나면 돌아온다.
+    //  NewsFeedReady(tex) 뉴스 영상 텍스처가 첫 프레임을 냈을 때(도입→유지로 바뀔 때도). 끝나기 직전 null.
+    //  NewsApproach()     모니터로 다가간다. 화면이 가득 찬 자리에 서면 돌아온다.
+    //  NewsLeave(final)   뒤로 빠지며 암전. 시작 뉴스면 입구에서 밝아지고 조작이 돌아온 뒤에 돌아온다.
+    // 고리가 예외를 내거나 10초 안에 돌아오지 않으면 건너뛰고 전체 화면으로 진행한다.
+    public Func<bool, IEnumerator> NewsEnter;
+    public Action<Texture> NewsFeedReady;
+    public Func<IEnumerator> NewsApproach;
+    public Func<bool, IEnumerator> NewsLeave;
     // 지금 행동(SubmitAction)을 받는 중인가. WorldBridge가 이때만 3D 클릭을 켠다.
     public bool AcceptingActions => acceptingActions;
 
@@ -58,6 +69,10 @@ public partial class GameFlow : MonoBehaviour
     public RectTransform RackSlot { get; private set; }
     // 과제 5 화면의 그림 자리(아트 몫).
     public RectTransform PictureSlot { get; private set; }
+    // 오프닝 화면이 떠 있는 동안 true. WorldBridge가 개발자 방 연출의 기다림 시간을 이 동안 세지 않는다.
+    public bool InOpening { get; private set; }
+    // 오프닝 화면 바탕의 불투명도(1 = 검은 바탕). 걷는 씬에서 창구 너머 드론을 3D로 비출 때 WorldBridge가 0으로 내린다.
+    public float OpeningBackdropAlpha = 1f;
 
     public RunLedger Ledger => ledger;
 
@@ -96,8 +111,13 @@ public partial class GameFlow : MonoBehaviour
         Instance = this;
         signatureDirector = AddOnce<SignatureDirector>();
         AddOnce<AudioDirector>();
-        font = Font.CreateDynamicFontFromOSFont(
-            new[] { "Apple SD Gothic Neo", "Malgun Gothic", "NanumGothic", "Arial" }, 32);
+        AddOnce<MusicDirector>();
+        AddOnce<WorldSfx>();
+        // 본문 글꼴. 역할별 글꼴(굵게·고정폭·명조)은 MakeText가 UiFonts에서 바로 꺼낸다.
+        font = UiFonts.Body;
+        if (font == null)
+            font = Font.CreateDynamicFontFromOSFont(
+                new[] { "Apple SD Gothic Neo", "Malgun Gothic", "NanumGothic", "Arial" }, 32);
         EnsureEventSystem();
         BuildCanvas();
         AddOnce<WhisperDirector>(); // 말 조각 캔버스가 심사 캔버스 위에 오도록 캔버스를 만든 뒤
@@ -257,6 +277,9 @@ public partial class GameFlow : MonoBehaviour
 
             if (first <= 1)
             {
+                InOpening = true;
+                yield return Safe(OpeningScreen());
+                InOpening = false;
                 yield return Safe(NewsScreen(Script.NewsStart, false));
                 yield return Safe(NoticeScreen());
             }
@@ -322,6 +345,7 @@ public partial class GameFlow : MonoBehaviour
         runId++;
         tasks = Tasks.Build();
         ledger = new RunLedger();
+        ClearTaskMarks();
         scores.Clear();
         scoreChoices.Clear();
         EndActions();

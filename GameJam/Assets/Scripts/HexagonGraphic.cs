@@ -10,8 +10,8 @@ public class HexagonGraphic : Graphic
 
     public Color gridColor = new Color(1f, 1f, 1f, 0.12f);
     public Color spokeColor = new Color(1f, 1f, 1f, 0.08f);
-    public Color fillColor = new Color(0.50f, 0.70f, 0.66f, 0.35f);
-    public Color outlineColor = new Color(0.50f, 0.70f, 0.66f, 0.95f);
+    public Color fillColor = new Color(0.89f, 0.90f, 0.92f, 0.25f);
+    public Color outlineColor = new Color(0.89f, 0.90f, 0.92f, 0.9f);
 
     public int gridRings = 4;
     public float gridLineWidth = 1.5f;

@@ -9,6 +9,8 @@ public class Clickable : MonoBehaviour
     public int TaskNumber;
     // false면 눌러도 알리지 않는다.
     public bool Interactable = true;
+    // 마우스가 올라왔을 때 살짝 밝힐 렌더러. 비우면 이 오브젝트와 자식의 렌더러(글자판 제외).
+    public Renderer[] HighlightRenderers;
 
     // 어느 Clickable이든 눌리면 올라오는 이벤트.
     public static event System.Action<Clickable> Clicked;
@@ -19,4 +21,6 @@ public class Clickable : MonoBehaviour
         if (!Interactable || !isActiveAndEnabled) return;
         Clicked?.Invoke(this);
     }
+
+    void OnDisable() => ClickHighlight.Forget(this);
 }

@@ -1,2 +1,7 @@
 .DS_Store
 .claude/
+
+# 다시 뽑을 수 있는 렌더 결과물
+art-source/news2d/out/
+art-source/demo/out/
+__pycache__/

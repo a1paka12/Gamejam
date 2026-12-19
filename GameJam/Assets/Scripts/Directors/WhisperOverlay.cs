@@ -8,15 +8,21 @@ using UnityEngine.UI;
 // 입력을 받지 않는다(레이캐스터 없음, raycastTarget 끔). 심사 화면의 버튼·입력칸·글·랙 자리와 겹치는 자리는 쓰지 않는다.
 public class WhisperOverlay : MonoBehaviour
 {
-    // 글자 크기, 색. 랙 문장(RackTicker)과 같은 흐린 회색.
-    public int FontSize = 20;
-    public Color TextColor = new Color(0.62f, 0.62f, 0.62f, 0.6f);
+    // 글자 크기, 색. 흐린 글자색(FlowTuning.DimColor)을 조금 옅게. 글꼴은 HUD 글꼴(GameFlow.HudFont, 없으면 UiFonts.Body).
+    public int FontSize = 16;
+    public Color TextColor = new Color(FlowTuning.DimColor.r, FlowTuning.DimColor.g, FlowTuning.DimColor.b, 0.85f);
 
-    // 놓을 수 있는 자리. 1920x1080 기준, 왼쪽 위에서 아래로. 아래쪽 자막·기록 줄·막대(약 800부터)는 쓰지 않는다.
-    public float TopY = 120f;
-    public float BottomY = 780f;
-    public float RowStep = 44f;
-    public float EdgeMargin = 28f;   // 화면 끝에서 띄우는 거리
+    // 놓을 수 있는 자리. 1920x1080 기준, 왼쪽 위에서 아래로. 양식 머리(가는 선 y 196까지)와
+    // 아래쪽 자막·버튼 줄·띠(y 800부터)는 쓰지 않는다.
+    public float TopY = 216f;
+    public float BottomY = 740f;
+    // 좌우 끝 말고도 이 간격마다 가로 자리를 본다(본문 판 안의 빈 곳: 짧은 문항 오른쪽, 입력칸 아래 등).
+    public float ColumnStep = 160f;
+    public float RowStep = 32f;
+    // 화면 끝에서 띄우는 거리. 좌우 여백(120) 안쪽에서만 뜬다(화면 끝에 걸려 잘리지 않게).
+    // 왼쪽은 x 120부터(본문 칼럼 아래쪽 빈 곳), 오른쪽은 x 1800에서 끝나게(보조 칼럼 주변). 본문·입력칸·버튼·
+    // 기록 칼럼은 장애물로 피한다.
+    public float EdgeMargin = 120f;
     public float ClearPad = 18f;     // 다른 것과 떨어뜨리는 거리
 
     const float StageW = 1920f, StageH = 1080f;
@@ -54,7 +60,8 @@ public class WhisperOverlay : MonoBehaviour
 
         var o = go.AddComponent<WhisperOverlay>();
         o.stage = st;
-        o.font = font;
+        Font body = GameFlow.HudFont != null ? GameFlow.HudFont : UiFonts.Body;
+        o.font = body != null ? body : font;
         o.obstacleRoot = obstacleRoot;
         return o;
     }
@@ -149,12 +156,12 @@ public class WhisperOverlay : MonoBehaviour
     {
         var blocks = CollectObstacles(extra);
         var free = new List<Vector2>();
+        float maxX = StageW - EdgeMargin - w;
         for (float y = TopY; y + h <= BottomY; y += RowStep)
         {
-            var left = new Vector2(EdgeMargin, y);
-            var right = new Vector2(StageW - EdgeMargin - w, y);
-            if (IsFree(new Rect(left.x, left.y, w, h), blocks)) free.Add(left);
-            if (right.x > left.x && IsFree(new Rect(right.x, right.y, w, h), blocks)) free.Add(right);
+            for (float x = EdgeMargin; x < maxX; x += ColumnStep)
+                if (IsFree(new Rect(x, y, w, h), blocks)) free.Add(new Vector2(x, y));
+            if (maxX >= EdgeMargin && IsFree(new Rect(maxX, y, w, h), blocks)) free.Add(new Vector2(maxX, y));
         }
         if (free.Count == 0)
         {
@@ -187,6 +194,9 @@ public class WhisperOverlay : MonoBehaviour
                 if (c == null || c.rootCanvas.renderMode != RenderMode.ScreenSpaceOverlay) continue;
                 if (g is Text tx && string.IsNullOrWhiteSpace(tx.text)) continue;
                 var r = ToStage(g.rectTransform);
+                // 왼쪽 정렬 글은 칸 전체가 아니라 글이 실제로 차지하는 폭만 막는다(짧은 문항 오른쪽 빈 곳을 쓸 수 있게).
+                if (g is Text lt && IsLeftAligned(lt.alignment) && lt.horizontalOverflow == HorizontalWrapMode.Wrap)
+                    r.width = Mathf.Min(r.width, lt.preferredWidth * (r.width / Mathf.Max(1f, lt.rectTransform.rect.width)) + 4f);
                 if (r.width * r.height > StageW * StageH * 0.4f) continue;
                 list.Add(r);
             }
@@ -196,6 +206,9 @@ public class WhisperOverlay : MonoBehaviour
             foreach (var rt in extra) if (rt != null) list.Add(ToStage(rt));
         return list;
     }
+
+    static bool IsLeftAligned(TextAnchor a) =>
+        a == TextAnchor.UpperLeft || a == TextAnchor.MiddleLeft || a == TextAnchor.LowerLeft;
 
     readonly Vector3[] corners = new Vector3[4];
 

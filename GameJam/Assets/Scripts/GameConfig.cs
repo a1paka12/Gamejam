@@ -11,6 +11,12 @@ public static class GameConfig
     public const string Model = "claude-haiku-5-5";
     public const int MaxTokens = 300;
 
+    // 중계 서버. 빌드에는 키를 넣지 않고 여기로 system/user 글만 보낸다(모델과 출력 길이는 서버가 정한다).
+    // 비워 두면 중계 서버를 쓰지 않는다. 서버가 응답하지 않으면 아래의 개발용 키로 직접 부른다(있을 때만).
+    public const string ProxyUrl = "https://gamejam.161-33-152-102.sslip.io/v1/judge";
+    // 이 게임에서 온 요청인지 가리는 표식. 비밀 값이 아니다(빌드에 들어간다). 남용은 서버의 횟수 제한이 막는다.
+    public const string ProxyClientId = "8ac8082b84f69cd97433c684242989cf";
+
     // 키는 저장소에 올리지 않는다. 환경 변수가 먼저, 없으면 프로젝트 폴더(GameJam/)의 이 파일.
     public const string ApiKeyEnv = "ANTHROPIC_API_KEY";
     public const string ApiKeyFile = ".env";
@@ -74,4 +80,9 @@ public static class GameConfig
 
     // 플레이어 답을 화면에 다시 낼 때 이보다 짧으면 인용하지 않고 고정 문구로 간다.
     public const int MinQuoteChars = 5;
+
+    // 뉴스 화면 방식. true면 자막 띠까지 들어간 구운 방송 영상(Resources/Video/news_<벌>_intro·_hold),
+    // 클립이 없거나 재생 오류면 실시간 띠(뒤에 news_loop, 위에 Unity 글자)로 대신한다. false면 늘 실시간 띠.
+    // 에디터에서는 EditorPrefs "News.Mode"(0 실시간, 1 구운 영상, -1 이 값)가 덮어쓴다(GameFlow.Ending).
+    public static readonly bool NewsBaked = true;
 }

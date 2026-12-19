@@ -12,15 +12,11 @@ public class WorldLabel : MonoBehaviour
     public Vector2 Size = new Vector2(1.2f, 0.3f);
 
     const float PixelsPerMeter = 200f;
-    static Font font;
 
     Text label;
 
     void Awake()
     {
-        if (font == null)
-            font = Font.CreateDynamicFontFromOSFont(new[] { "Apple SD Gothic Neo", "Malgun Gothic", "NanumGothic", "Arial" }, 32);
-
         var go = new GameObject("LabelCanvas", typeof(RectTransform));
         go.transform.SetParent(transform, false);
         // 캔버스는 -Z 쪽을 앞으로 그리므로 뒤집어 +Z에서 읽히게 한다.
@@ -39,7 +35,7 @@ public class WorldLabel : MonoBehaviour
         trt.offsetMin = Vector2.zero;
         trt.offsetMax = Vector2.zero;
         label = tgo.AddComponent<Text>();
-        label.font = font;
+        label.font = UiFonts.Body;
         label.fontSize = FontSize;
         label.color = Color;
         label.alignment = TextAnchor.MiddleCenter;

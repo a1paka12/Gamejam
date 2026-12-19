@@ -28,11 +28,11 @@ public class SignatureDirector : MonoBehaviour
     const int VerdictCap = 4;
 
     // 서류 바탕(PaperColor)이 어두워서 잉크는 밝게 칠한다.
-    static readonly Color Ink = new Color32(0xD9, 0xDD, 0xE2, 0xFF);
-    static readonly Color PanelFrame = new Color32(0x2A, 0x2F, 0x37, 0xFF);
-    static readonly Color PanelScreen = new Color32(0x0E, 0x10, 0x13, 0xFF);
-    static readonly Color PanelBolt = new Color32(0x45, 0x4C, 0x57, 0xFF);
-    static readonly Color Divider = new Color32(0x2A, 0x2F, 0x37, 0xFF);
+    static readonly Color Ink = FlowTuning.TextColor;
+    static readonly Color PanelFrame = FlowTuning.MaskColor;
+    static readonly Color PanelScreen = FlowTuning.BgColor;
+    static readonly Color PanelBolt = FlowTuning.FaintColor;
+    static readonly Color Divider = FlowTuning.MaskColor;
 
     GameFlow flow;
     bool hooked;
@@ -294,10 +294,11 @@ public class SignatureDirector : MonoBehaviour
         panel = new GameObject("DoorPanel", typeof(RectTransform));
         var rt = (RectTransform)panel.transform;
         rt.SetParent(overlayStage, false);
-        // 1920x1080 왼쪽 위 기준 (1400, 100)에 420x150. 진행 표시 아래, 글 과제 영역 오른쪽.
+        // 1920x1080 왼쪽 위 기준 (1380, 632)에 420x150. 보조 칼럼의 기록 칸(y 228~620) 아래, 자막(y 808) 위,
+        // 오른쪽 끝은 여백 안(1800).
         rt.anchorMin = rt.anchorMax = new Vector2(0f, 1f);
         rt.pivot = new Vector2(0f, 1f);
-        rt.anchoredPosition = new Vector2(1400f, -100f);
+        rt.anchoredPosition = new Vector2(1380f, -632f);
         rt.sizeDelta = new Vector2(420f, 150f);
         var group = panel.AddComponent<CanvasGroup>();
         group.alpha = 0f;
@@ -335,9 +336,10 @@ public class SignatureDirector : MonoBehaviour
         while (t < total && group != null)
         {
             t += Time.unscaledDeltaTime;
+            // 켜질 때도 꺼질 때도 감속(1-(1-x)^3)해서 끝에서 툭 멈추지 않게 한다.
             float a = 1f;
-            if (t < FadeSeconds) a = t / FadeSeconds;
-            else if (t > total - FadeSeconds) a = Mathf.Max(0f, (total - t) / FadeSeconds);
+            if (t < FadeSeconds) a = EaseOut(t / FadeSeconds);
+            else if (t > total - FadeSeconds) a = 1f - EaseOut(1f - Mathf.Max(0f, (total - t) / FadeSeconds));
             group.alpha = a;
             yield return null;
         }
@@ -354,6 +356,13 @@ public class SignatureDirector : MonoBehaviour
         }
         if (panel != null) Destroy(panel);
         panel = null;
+    }
+
+    static float EaseOut(float x)
+    {
+        x = Mathf.Clamp01(x);
+        float u = 1f - x;
+        return 1f - u * u * u;
     }
 
     static void Bolt(RectTransform parent, Vector2 corner, Vector2 offset)

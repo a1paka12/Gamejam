@@ -6,7 +6,7 @@ using UnityEngine;
 using UnityEngine.Networking;
 
 // Claude Messages API 호출. 성공하면 text 블록을 이어 붙인 글을, 실패하면 null을 넘긴다.
-// 키는 환경 변수 → 프로젝트 폴더의 키 파일 순으로 찾는다. 키는 로그에 찍지 않는다.
+// 중계 서버(GameConfig.ProxyUrl)가 먼저다. 개발용 키는 환경 변수 → 프로젝트 폴더의 키 파일 순으로 찾는다. 키는 로그에 찍지 않는다.
 public static class ClaudeClient
 {
 #pragma warning disable 0649 // JsonUtility가 채우는 필드
@@ -58,8 +58,18 @@ public static class ClaudeClient
     private static string cachedKey;
     private static bool keyLoaded;
 
-    // 키가 있으면 true. 없으면 요청 없이 오프라인 채점으로 넘어가면 된다.
-    public static bool HasApiKey => !string.IsNullOrEmpty(GetApiKey());
+    [Serializable]
+    private class ProxyRequest
+    {
+        public string system;
+        public string user;
+    }
+
+    // 중계 서버 주소가 있으면 그쪽으로 먼저 보낸다.
+    public static bool UseProxy => !string.IsNullOrEmpty(GameConfig.ProxyUrl);
+
+    // 부를 길이 있으면 true(중계 서버 또는 개발용 키). 없으면 요청 없이 오프라인 채점으로 넘어가면 된다.
+    public static bool HasApiKey => UseProxy || !string.IsNullOrEmpty(GetApiKey());
 
     private static string GetApiKey()
     {
@@ -100,14 +110,39 @@ public static class ClaudeClient
             cachedKey = null;
         }
 
-        if (string.IsNullOrEmpty(cachedKey))
+        if (string.IsNullOrEmpty(cachedKey) && !UseProxy)
             Debug.Log("[Claude] API 키 없음. 오프라인 채점으로 진행합니다.");
         return cachedKey;
     }
 
     // 실패해도 반드시 onDone을 한 번 부른다(null).
+    // 순서: 중계 서버 → (안 되면) 개발용 키로 직접. 빌드에는 키 파일이 없으니 중계 서버만 쓴다.
     public static IEnumerator Send(string system, string user, Action<string> onDone)
     {
+        string text = null;
+
+        if (UseProxy)
+        {
+            byte[] proxyBody = null;
+            try
+            {
+                proxyBody = Encoding.UTF8.GetBytes(JsonUtility.ToJson(new ProxyRequest { system = system ?? "", user = user }));
+            }
+            catch (Exception e)
+            {
+                Debug.LogWarning("[Claude] 요청 생성 실패: " + e.Message);
+            }
+
+            if (proxyBody != null)
+                yield return Post(GameConfig.ProxyUrl, proxyBody, "x-client", GameConfig.ProxyClientId, null, null, r => text = r);
+
+            if (!string.IsNullOrEmpty(text))
+            {
+                onDone?.Invoke(text);
+                yield break;
+            }
+        }
+
         string key = GetApiKey();
         if (string.IsNullOrEmpty(key))
         {
@@ -136,13 +171,20 @@ public static class ClaudeClient
             yield break;
         }
 
-        using (var www = new UnityWebRequest(GameConfig.ApiUrl, UnityWebRequest.kHttpVerbPOST))
+        yield return Post(GameConfig.ApiUrl, body, "x-api-key", key, "anthropic-version", GameConfig.ApiVersion, r => text = r);
+        onDone?.Invoke(string.IsNullOrEmpty(text) ? null : text);
+    }
+
+    // 한 번 보내고 text 블록을 이어 붙여 넘긴다. 실패하면 null. 머리글 값은 로그에 찍지 않는다.
+    private static IEnumerator Post(string url, byte[] body, string h1, string v1, string h2, string v2, Action<string> onText)
+    {
+        using (var www = new UnityWebRequest(url, UnityWebRequest.kHttpVerbPOST))
         {
             www.uploadHandler = new UploadHandlerRaw(body);
             www.downloadHandler = new DownloadHandlerBuffer();
             www.SetRequestHeader("content-type", "application/json");
-            www.SetRequestHeader("x-api-key", key);
-            www.SetRequestHeader("anthropic-version", GameConfig.ApiVersion);
+            if (!string.IsNullOrEmpty(h1)) www.SetRequestHeader(h1, v1);
+            if (!string.IsNullOrEmpty(h2)) www.SetRequestHeader(h2, v2);
             www.timeout = GameConfig.RequestTimeoutSec;
 
             yield return www.SendWebRequest();
@@ -152,7 +194,7 @@ public static class ClaudeClient
             if (www.result != UnityWebRequest.Result.Success)
             {
                 Debug.LogWarning("[Claude] 요청 실패: " + www.responseCode + " " + www.error + " " + ErrorText(raw));
-                onDone?.Invoke(null);
+                onText?.Invoke(null);
                 yield break;
             }
 
@@ -187,7 +229,7 @@ public static class ClaudeClient
                 Debug.LogWarning("[Claude] 응답 파싱 실패: " + e.Message);
             }
 
-            onDone?.Invoke(string.IsNullOrEmpty(text) ? null : text);
+            onText?.Invoke(string.IsNullOrEmpty(text) ? null : text);
         }
     }
 

@@ -2,19 +2,23 @@ using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
 
-// 랙 패널 안에서 문장들이 아래에서 위로 천천히 흐르게 한다. 흐린 회색 legacy Text, 강조 없음.
+// 랙 패널 안에서 문장들이 아래에서 위로 천천히 흐르게 한다. 흐린 본문 글꼴 legacy Text, 강조 없음.
+// (사람들의 말이라 고정폭이 아니라 본문 글꼴. 고정폭 대체 한글은 낱말 사이가 지나치게 벌어진다.)
+// 영역 위아래 FadeEdge 안에서는 줄이 서서히 사라진다(가장자리에서 툭 잘리지 않게).
 public class RackTicker : MonoBehaviour
 {
     // 위로 흐르는 속도(캔버스 단위/초).
     public float Speed = 18f;
-    // 글자 크기.
-    public int FontSize = 22;
+    // 글자 크기(HUD 글꼴의 16배수).
+    public int FontSize = 16;
     // 줄 사이 간격(캔버스 단위).
     public float LineGap = 16f;
     // 좌우 여백.
     public float SidePadding = 12f;
-    // 글자 색. 흐린 회색.
-    public Color TextColor = new Color(0.62f, 0.62f, 0.62f, 0.6f);
+    // 글자 색. 흐린 글자색(FlowTuning.DimColor)을 조금 더 옅게.
+    public Color TextColor = new Color(FlowTuning.DimColor.r, FlowTuning.DimColor.g, FlowTuning.DimColor.b, 0.8f);
+    // 위아래 가장자리에서 서서히 사라지는 구간(캔버스 단위).
+    public float FadeEdge = 72f;
 
     readonly List<string> lines = new List<string>();
     readonly List<Text> live = new List<Text>();
@@ -29,7 +33,7 @@ public class RackTicker : MonoBehaviour
     // 지금 흐르고 있는가.
     public bool IsRunning => running;
 
-    // parent를 꽉 채우는 티커를 만든다(넘친 글자는 잘라 보인다). font가 null이면 OS 한글 글꼴을 쓴다.
+    // parent를 꽉 채우는 티커를 만든다(넘친 글자는 잘라 보인다). 글꼴은 HUD 글꼴(GameFlow.HudFont), 없으면 본문(UiFonts.Body), 없으면 font, 그것도 없으면 OS 한글 글꼴.
     public static RackTicker Create(RectTransform parent, Font font)
     {
         if (parent == null) return null;
@@ -44,7 +48,8 @@ public class RackTicker : MonoBehaviour
         go.AddComponent<RectMask2D>();
 
         var t = go.AddComponent<RackTicker>();
-        t.font = font != null ? font : DefaultFont();
+        Font body = GameFlow.HudFont != null ? GameFlow.HudFont : UiFonts.Body;
+        t.font = body != null ? body : (font != null ? font : DefaultFont());
         return t;
     }
 
@@ -61,6 +66,7 @@ public class RackTicker : MonoBehaviour
         running = lines.Count > 0;
         needsPrefill = running;
         if (running) Prefill();
+        ApplyFade();
     }
 
     // 흐름을 멈추고 문장을 모두 감춘다(판정 화면에서 랙이 꺼질 때).
@@ -78,7 +84,7 @@ public class RackTicker : MonoBehaviour
         if (h <= 0f) return;
         if (needsPrefill) { Prefill(); return; }
 
-        float dy = Speed * Time.deltaTime;
+        float dy = Speed * Time.unscaledDeltaTime;
         for (int i = live.Count - 1; i >= 0; i--)
         {
             var rt = live[i].rectTransform;
@@ -93,6 +99,31 @@ public class RackTicker : MonoBehaviour
             var lowest = live[live.Count - 1].rectTransform;
             if (lowest.anchoredPosition.y >= LineGap) Spawn(lowest.anchoredPosition.y - LineGap);
         }
+        ApplyFade();
+    }
+
+    // 줄 가운데가 위아래 가장자리 FadeEdge 안에 있으면 그만큼 옅게(부드러운 곡선).
+    void ApplyFade()
+    {
+        float h = Area.rect.height;
+        if (h <= 0f) return;
+        float edge = Mathf.Max(1f, Mathf.Min(FadeEdge, h * 0.5f));
+        for (int i = 0; i < live.Count; i++)
+        {
+            var t = live[i];
+            var rt = t.rectTransform;
+            float c = rt.anchoredPosition.y + rt.sizeDelta.y * 0.5f;
+            float k = Smooth(c / edge) * Smooth((h - c) / edge);
+            var col = TextColor;
+            col.a *= k;
+            t.color = col;
+        }
+    }
+
+    static float Smooth(float x)
+    {
+        x = Mathf.Clamp01(x);
+        return x * x * (3f - 2f * x);
     }
 
     // 위에서 아래까지 줄을 미리 깔아 둔다. 영역 높이가 아직 0이면 다음 Update에서 다시 한다.
