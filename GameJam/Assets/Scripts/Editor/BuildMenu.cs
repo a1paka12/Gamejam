@@ -3,15 +3,12 @@ using UnityEditor;
 using UnityEditor.Build.Reporting;
 using UnityEngine;
 
-// 실행 파일 만들기. 메뉴(Tools > 심사 > 빌드)와 명령줄(-executeMethod BuildMenu.Windows / BuildMenu.Mac) 양쪽에서 쓴다.
+// 실행 파일 만들기. 메뉴(Tools > 심사 > 빌드)와 명령줄(-executeMethod BuildMenu.Mac) 양쪽에서 쓴다.
 // 씬은 Play 하나만 넣는다. 결과는 GameJam/Builds/ 아래에 생기고 저장소에는 올리지 않는다.
 public static class BuildMenu
 {
     const string Scene = "Assets/Scenes/Play.unity";
     const string ExeName = "IAmNotHuman";
-
-    [MenuItem("Tools/심사/빌드/Windows (64비트)")]
-    public static void Windows() => Build(BuildTarget.StandaloneWindows64, "Builds/Windows/" + ExeName + ".exe");
 
     [MenuItem("Tools/심사/빌드/Mac")]
     public static void Mac() => Build(BuildTarget.StandaloneOSX, "Builds/Mac/" + ExeName + ".app");

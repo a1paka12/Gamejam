@@ -270,8 +270,16 @@ public partial class GameFlow
         }
 
         MakeLab(Body, "성명", BoxX, 272f);
-        var nameField = MakeButton(Body, "", SizeBody, () => SubmitAction(1, "name"), ButtonLook.Field);
+        // 성명 칸은 실제로 눌러서 적을 수 있다(누르면 커서가 뜬다). 적은 이름은 기록하지 않는다.
+        // 처음 칸에 들어갔을 때 심사관이 한 번 "비워 두셔도 됩니다"라고 한다.
+        var nameField = MakeInput(Body, "", true);
+        nameField.lineType = InputField.LineType.SingleLine;
+        nameField.characterLimit = 20;
         Place((RectTransform)nameField.transform, BoxX, 296f, 560f, 48f);
+        nameField.textComponent.alignment = TextAnchor.MiddleLeft;
+        Inset(nameField.textComponent.rectTransform, 24f, 4f);
+        if (nameField.placeholder != null) Inset(nameField.placeholder.rectTransform, 24f, 4f);
+        bool nameSaid = false;
 
         MakeLab(Body, "서명", BoxX, 360f);
         var pad = MakeFrame(Body, BoxX, 384f, BoxW, 224f, CellColor, MaskColor);
@@ -299,13 +307,15 @@ public partial class GameFlow
             {
                 // SubmitAction이 누른 순간 서명란이 비어 있었으면 "sign_empty"/"clear_empty"로 바꿔 넣는다.
                 if (a == "clear") ledger.SignClears++; // 잉크가 있을 때만 지움 횟수(와 특이점)에 센다
-                else if (a == "name") SayNow(Script.T01_R4); // 안내만, 기록하지 않음
+                else if (a == "name") { if (!nameSaid) { nameSaid = true; SayNow(Script.T01_R4); } } // 안내만, 기록하지 않음
                 else if (a == "sign_empty") SayNow(FlowTuning.SignEmptyLine); // 거부. 과제는 넘어가지 않는다
                 else if (a == "sign") { done = true; break; }
             }
+            if (!done && !nameSaid && nameField.isFocused) { nameSaid = true; SayNow(Script.T01_R4); }
             if (!done) yield return null;
         }
         EndActions();
+        nameField.DeactivateInputField();
         signBtn.interactable = clearBtn.interactable = nameField.interactable = false;
 
         float t = Time.unscaledTime - t0;
