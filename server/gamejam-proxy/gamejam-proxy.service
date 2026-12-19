@@ -1,0 +1,20 @@
+[Unit]
+Description=GAME JAM'26 채점 중계 서버 (인간 실격)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=ubuntu
+WorkingDirectory=/srv/gamejam-proxy
+EnvironmentFile=/srv/gamejam-proxy/.env
+ExecStart=/usr/bin/node /srv/gamejam-proxy/server.mjs
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+MemoryMax=256M
+
+[Install]
+WantedBy=multi-user.target

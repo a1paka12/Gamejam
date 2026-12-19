@@ -1,0 +1,164 @@
+{
+ "output": "out/demo.mp4",
+ "default_fade": 0.25,
+ "fade_in": 0.6,
+ "fade_out": 1.4,
+ "game_volume": 4.0,
+ "items": [
+  {
+   "src": "/Users/kyuchan/Contest/Gamejam/GameJam/Logs/DemoRec/20261219_105545/full.mp4",
+   "in": 0.2,
+   "out": 3.7,
+   "fade": 0.3,
+   "note": "오프닝: 창구 너머 심사 드론"
+  },
+  {
+   "src": "/Users/kyuchan/Contest/Gamejam/GameJam/Logs/DemoRec/20261219_105545/full.mp4",
+   "in": 4.8,
+   "out": 12.8,
+   "fade": 0.25,
+   "note": "개발자 방 모니터 → 뉴스 앵커"
+  },
+  {
+   "src": "/Users/kyuchan/Contest/Gamejam/GameJam/Logs/DemoRec/20261219_105545/full.mp4",
+   "in": 14.5,
+   "out": 18.5,
+   "fade": 0.25,
+   "note": "뉴스 자료 화면"
+  },
+  {
+   "src": "/Users/kyuchan/Contest/Gamejam/GameJam/Logs/DemoRec/20261219_105545/full.mp4",
+   "in": 25.0,
+   "out": 28.8,
+   "fade": 0.4,
+   "note": "익명 인터뷰"
+  },
+  {
+   "src": "/Users/kyuchan/Contest/Gamejam/GameJam/Logs/DemoRec/20261219_105545/full.mp4",
+   "in": 35.4,
+   "out": 37.8,
+   "fade": 0.25,
+   "note": "안내문"
+  },
+  {
+   "src": "/Users/kyuchan/Contest/Gamejam/GameJam/Logs/DemoRec/20261219_105545/full.mp4",
+   "in": 46.1,
+   "out": 53.1,
+   "fade": 0.25,
+   "note": "1번 서명"
+  },
+  {
+   "src": "/Users/kyuchan/Contest/Gamejam/GameJam/Logs/DemoRec/20261219_105545/full.mp4",
+   "in": 55.4,
+   "out": 65.4,
+   "fade": 0.25,
+   "note": "2번 당신은 무엇입니까"
+  },
+  {
+   "src": "/Users/kyuchan/Contest/Gamejam/GameJam/Logs/DemoRec/20261219_105545/full.mp4",
+   "in": 86.8,
+   "out": 89.8,
+   "fade": 0.25,
+   "note": "복도"
+  },
+  {
+   "src": "/Users/kyuchan/Contest/Gamejam/GameJam/Logs/DemoRec/20261219_105545/full.mp4",
+   "in": 93.3,
+   "out": 103.6,
+   "fade": 0.25,
+   "note": "4번 오른쪽 문 → 정정"
+  },
+  {
+   "src": "/Users/kyuchan/Contest/Gamejam/GameJam/Logs/DemoRec/20261219_105545/full.mp4",
+   "in": 104.3,
+   "out": 109.3,
+   "fade": 0.25,
+   "note": "4번 문 뒤 통로"
+  },
+  {
+   "src": "/Users/kyuchan/Contest/Gamejam/GameJam/Logs/DemoRec/20261219_105545/full.mp4",
+   "in": 111.3,
+   "out": 116.3,
+   "fade": 0.25,
+   "note": "5번 그림"
+  },
+  {
+   "src": "/Users/kyuchan/Contest/Gamejam/GameJam/Logs/DemoRec/20261219_105545/full.mp4",
+   "in": 123.8,
+   "out": 130.8,
+   "fade": 0.25,
+   "note": "5번 이야기 끝"
+  },
+  {
+   "src": "/Users/kyuchan/Contest/Gamejam/GameJam/Logs/DemoRec/20261219_105545/full.mp4",
+   "in": 133.8,
+   "out": 139.8,
+   "fade": 0.25,
+   "note": "설비 복도"
+  },
+  {
+   "src": "/Users/kyuchan/Contest/Gamejam/GameJam/Logs/DemoRec/20261219_105545/full.mp4",
+   "in": 146.2,
+   "out": 158.0,
+   "fade": 0.25,
+   "note": "6번 트롤리"
+  },
+  {
+   "src": "/Users/kyuchan/Contest/Gamejam/GameJam/Logs/DemoRec/20261219_105545/full.mp4",
+   "in": 195.6,
+   "out": 202.6,
+   "fade": 0.25,
+   "note": "8번 문"
+  },
+  {
+   "src": "/Users/kyuchan/Contest/Gamejam/GameJam/Logs/DemoRec/20261219_105545/full.mp4",
+   "in": 214.5,
+   "out": 222.5,
+   "fade": 0.25,
+   "note": "9번 속답"
+  },
+  {
+   "src": "/Users/kyuchan/Contest/Gamejam/GameJam/Logs/DemoRec/20261219_105545/full.mp4",
+   "in": 240.0,
+   "out": 245.5,
+   "fade": 0.25,
+   "note": "10번"
+  },
+  {
+   "src": "/Users/kyuchan/Contest/Gamejam/GameJam/Logs/DemoRec/20261219_105545/full.mp4",
+   "in": 262.3,
+   "out": 265.8,
+   "fade": 0.25,
+   "note": "기계실로"
+  },
+  {
+   "src": "/Users/kyuchan/Contest/Gamejam/GameJam/Logs/DemoRec/20261219_105545/full.mp4",
+   "in": 277.8,
+   "out": 287.8,
+   "fade": 0.25,
+   "note": "11번 → 정정"
+  },
+  {
+   "src": "/Users/kyuchan/Contest/Gamejam/GameJam/Logs/DemoRec/20261219_105545/full.mp4",
+   "in": 291.6,
+   "out": 296.6,
+   "fade": 0.25,
+   "note": "복도"
+  },
+  {
+   "src": "/Users/kyuchan/Contest/Gamejam/GameJam/Logs/DemoRec/20261219_105545/full.mp4",
+   "in": 300.1,
+   "out": 312.1,
+   "fade": 0.6,
+   "note": "12번 질문",
+   "transition": "black"
+  },
+  {
+   "src": "/Users/kyuchan/Contest/Gamejam/art-source/demo/out/end_title.mp4",
+   "in": 0.0,
+   "out": 5.4,
+   "fade": 0.0,
+   "note": "끝: 제목"
+  }
+ ]
+}

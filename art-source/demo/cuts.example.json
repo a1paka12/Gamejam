@@ -1,0 +1,19 @@
+{
+  "output": "demo.mp4",
+  "default_fade": 0.25,
+  "fade_in": 0.6,
+  "fade_out": 1.2,
+  "game_volume": 1.0,
+  "card_size": 64,
+  "items": [
+    { "card": ["인간 실격"], "dur": 2.4, "fade": 0.5 },
+    { "src": "full.mp4", "in": 4.0, "out": 12.5, "fade": 0.3, "note": "시작 뉴스" },
+    { "src": "full.mp4", "in": 40.0, "out": 52.0, "fade": 0.25, "note": "1번 서명, 2번 신원" },
+    { "card": ["심사관은 먼저 예측합니다."], "dur": 2.0, "fade": 0.4 },
+    { "src": "full.mp4", "in": 130.0, "out": 141.5, "fade": 0.25, "note": "4번 오른쪽 문 → 정정" },
+    { "src": "full.mp4", "in": 260.0, "out": 271.0, "fade": 0.0, "note": "7번 지우고 다시 씀 → 장부 대조" },
+    { "src": "full.mp4", "in": 480.0, "out": 490.0, "fade": 0.25, "transition": "black", "note": "11번 늦게 누름 → 정정" },
+    { "card": ["인간 실격", "비인간 개체 출입 심사"], "dur": 3.0 }
+  ],
+  "music_example_off": { "src": "bgm.wav", "volume": 0.35, "start": 0.0, "fade_in": 1.5, "fade_out": 2.5, "loop": true }
+}
